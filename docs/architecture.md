@@ -31,4 +31,4 @@ The exact cash-flow model and default assumptions remain to be finalized. Match 
 
 ## Infrastructure
 
-No database initially. Use a bounded backend cache and request timeouts. Keep credentials, signing keys and environment files outside Git. CI will be configured after the projects are initialized.
+No database initially. Use a bounded backend cache and request timeouts. Keep credentials, signing keys and environment files outside Git. The starter CI workflow checks the backend build and mobile TypeScript and Android JavaScript bundle.

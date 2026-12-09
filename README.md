@@ -29,11 +29,11 @@ WorthMeter is a free educational mobile application that estimates a company's i
 - [backend/](backend/) — financial data API and caching.
 - [mobile/](mobile/) — mobile interface and on-device DCF calculations.
 - [docs/](docs/) — project and architecture documentation.
-- [.github/workflows/](.github/workflows/) — reserved for future CI/CD workflows.
+- [.github/workflows/](.github/workflows/) — starter build and type checks.
 
 ## Project status
 
-Initial repository structure only. The Spring Boot and Expo projects are not yet initialized. The valuation methodology will be finalized and tested before release.
+The Spring Boot and Expo TypeScript starters are in place. See the component READMEs for local setup. Financial data ingestion, REST endpoints and valuation are planned milestones.
 
 See the [architecture notes](docs/architecture.md) for the proposed API and design.
 

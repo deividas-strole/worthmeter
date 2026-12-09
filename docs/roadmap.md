@@ -11,11 +11,11 @@ Status: initial plan. Complete and review each milestone before moving to depend
 ## Milestone 1 — Local project initialization
 - [ ] Clone or pull the repository into a single local folder.
 - [ ] Open the same folder in IntelliJ IDEA and Codex Desktop (Local mode).
-- [ ] Check Java, Maven, Node.js, npm, Git and Expo requirements.
-- [ ] Select compatible supported versions and record them.
-- [ ] Initialize Spring Boot in backend/ and Expo TypeScript in mobile/ without overwriting documentation.
-- [ ] Verify backend and mobile starter builds; test on Android.
-- [ ] Configure reproducible wrappers/lockfiles and basic CI.
+- [x] Check Java, Maven, Node.js, npm, Git and Expo requirements.
+- [x] Select compatible supported versions and record them.
+- [x] Initialize Spring Boot in backend/ and Expo TypeScript in mobile/ without overwriting documentation.
+- [x] Verify backend and mobile starter builds; test on Android with Expo Go.
+- [x] Configure reproducible wrappers/lockfiles and basic CI.
 
 ## Milestone 2 — SEC and Treasury integration
 - [ ] Implement SEC ticker directory and company profile lookup.

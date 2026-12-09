@@ -22,6 +22,8 @@ coverage/
 *.tsbuildinfo
 mobile/android/
 mobile/ios/
+mobile/expo-env.d.ts
+mobile/.metro-health-check*
 
 # Environment and credentials
 .env
