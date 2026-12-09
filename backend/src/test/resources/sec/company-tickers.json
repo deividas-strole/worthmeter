@@ -1,0 +1,7 @@
+{
+  "0": {"cik_str": 17, "ticker": " exmp.a ", "title": "Example Corporation"},
+  "1": {"cik_str": 17, "ticker": "EXMP-B", "title": "Example Corporation"},
+  "2": {"cik_str": 29, "ticker": "EXMP", "title": "Other Example Holdings"},
+  "3": {"cik_str": 31, "ticker": "EXMP", "title": "Example Labs"},
+  "4": {"cik_str": 31, "ticker": "EXMP", "title": "Example Labs"}
+}
