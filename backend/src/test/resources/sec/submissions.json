@@ -1,0 +1,14 @@
+{
+  "cik": "0000000017",
+  "name": "Example Corporation",
+  "tickers": ["EXMP"],
+  "filings": {
+    "recent": {
+      "accessionNumber": ["0000000017-26-000001"],
+      "filingDate": ["2026-02-15"],
+      "reportDate": ["2025-12-31"],
+      "acceptanceDateTime": ["2026-02-15T10:00:00Z"]
+    },
+    "files": []
+  }
+}

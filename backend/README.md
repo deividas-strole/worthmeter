@@ -30,3 +30,9 @@ Set `WORTHMETER_SEC_USER_AGENT` to your application or organization name followe
 The backend caches one validated directory of at most 50,000 rows for 24 hours per instance. Concurrent callers share a refresh. Expired data is withheld if refresh fails, and another refresh can be attempted after a 30-second cooldown, subject to SEC `Retry-After`. The shared client spaces requests at 200 ms, uses a five-second connection timeout and ten-second request timeout, and makes at most three attempts for transient failures. Deployments with multiple instances must coordinate their aggregate limit per [SEC fair-access guidance](https://www.sec.gov/about/developer-resources).
 
 The service is internal. The mobile-facing search endpoint is part of Milestone 3.
+
+## SEC submissions and Company Facts
+
+`SecCompanyDataService` takes a ten-digit CIK from the ticker directory and fetches [EDGAR Submissions and Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces). Each result carries the company name, source URL, retrieval timestamp, and the original JSON. This preserves SEC filing accessions, filing and reporting dates, units, and fact values for later processing. Submissions includes recent filings and the SEC's references to older files.
+
+Both feeds share the ticker directory's SEC HTTP client and request protections. They share one least-recently-used cache capped at 32 entries and 16 million JSON characters per backend instance. Successful results expire after 24 hours. Failed lookups have a 30-second cooldown, subject to SEC `Retry-After`, and expired data is withheld. These clients are internal.

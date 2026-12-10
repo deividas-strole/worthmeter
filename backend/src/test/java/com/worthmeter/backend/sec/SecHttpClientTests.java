@@ -21,14 +21,14 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-class SecTickerClientTests {
+class SecHttpClientTests {
     private static final String AGENT = "Example App contact@example.org";
     private final HttpClient http = mock(HttpClient.class);
-    private final SecTickerClient client = new SecTickerClient(http, new SecRequestLimiter());
+    private final SecHttpClient client = new SecHttpClient(http, new SecRequestLimiter());
 
     @Test
     void requiresAContactBeforeSending() {
-        assertThatThrownBy(() -> client.fetchDirectory("WorthMeter"))
+        assertThatThrownBy(() -> client.fetch(SecTickerDirectory.SOURCE, "WorthMeter"))
                 .isInstanceOf(SecDirectoryException.class).hasMessageContaining("WORTHMETER_SEC_USER_AGENT");
         verifyNoInteractions(http);
     }
@@ -40,7 +40,7 @@ class SecTickerClientTests {
         when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
                 .thenReturn(unavailable, success);
 
-        assertThat(client.fetchDirectory(AGENT)).isEqualTo("{}");
+        assertThat(client.fetch(SecTickerDirectory.SOURCE, AGENT)).isEqualTo("{}");
         var request = ArgumentCaptor.forClass(HttpRequest.class);
         verify(http, times(2)).send(request.capture(), any());
         assertThat(request.getValue().headers().firstValue("User-Agent")).contains(AGENT);
@@ -54,8 +54,9 @@ class SecTickerClientTests {
         when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
                 .thenReturn(throttled);
 
-        assertThatThrownBy(() -> client.fetchDirectory(AGENT)).isInstanceOf(SecDirectoryException.class);
-        assertThatThrownBy(() -> client.fetchDirectory(AGENT)).hasMessageContaining("paused");
+        assertThatThrownBy(() -> client.fetch(SecTickerDirectory.SOURCE, AGENT)).isInstanceOf(SecDirectoryException.class);
+        var facts = java.net.URI.create("https://data.sec.gov/api/xbrl/companyfacts/CIK0000000017.json");
+        assertThatThrownBy(() -> client.fetch(facts, AGENT)).hasMessageContaining("paused");
         verify(http).send(any(), any());
     }
 
@@ -65,16 +66,16 @@ class SecTickerClientTests {
         when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
                 .thenReturn(unavailable);
 
-        assertThatThrownBy(() -> client.fetchDirectory(AGENT)).isInstanceOf(SecDirectoryException.class);
+        assertThatThrownBy(() -> client.fetch(SecTickerDirectory.SOURCE, AGENT)).isInstanceOf(SecDirectoryException.class);
         verify(http, times(3)).send(any(), any());
     }
 
     @Test
     void understandsHttpDateRetryAfterAndIgnoresMalformedValues() {
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        assertThat(SecTickerClient.retryDeadline("Thu, 1 Jan 2026 00:00:15 GMT", now))
+        assertThat(SecHttpClient.retryDeadline("Thu, 1 Jan 2026 00:00:15 GMT", now))
                 .contains(now.plusSeconds(15));
-        assertThat(SecTickerClient.retryDeadline("bad-header", now)).isEmpty();
+        assertThat(SecHttpClient.retryDeadline("bad-header", now)).isEmpty();
     }
 
     @SuppressWarnings("unchecked")

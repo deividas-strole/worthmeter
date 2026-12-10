@@ -16,8 +16,7 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 @Component
-final class SecTickerClient {
-    private static final URI DIRECTORY = URI.create("https://www.sec.gov/files/company_tickers.json");
+final class SecHttpClient {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final Duration MAX_RETRY_WAIT = Duration.ofSeconds(2);
     private static final int MAX_ATTEMPTS = 3;
@@ -27,16 +26,16 @@ final class SecTickerClient {
     private final HttpClient http;
     private final SecRequestLimiter limiter;
 
-    SecTickerClient(HttpClient http, SecRequestLimiter limiter) {
+    SecHttpClient(HttpClient http, SecRequestLimiter limiter) {
         this.http = http;
         this.limiter = limiter;
     }
 
-    String fetchDirectory(String userAgent) {
+    String fetch(URI source, String userAgent) {
         if (!DESCRIPTIVE_AGENT.matcher(userAgent).matches()) {
             throw new SecDirectoryException("Set WORTHMETER_SEC_USER_AGENT to an application name and contact email.");
         }
-        HttpRequest request = HttpRequest.newBuilder(DIRECTORY)
+        HttpRequest request = HttpRequest.newBuilder(source)
                 .header("User-Agent", userAgent)
                 .header("Accept", "application/json")
                 .timeout(TIMEOUT)
@@ -51,7 +50,7 @@ final class SecTickerClient {
                     response = http.send(request, HttpResponse.BodyHandlers.ofString());
                 } catch (IOException e) {
                     if (attempt == MAX_ATTEMPTS) {
-                        throw new SecDirectoryException("SEC ticker directory request failed.", e);
+                        throw new SecDirectoryException("SEC data source request failed.", e);
                     }
                     Thread.sleep(backoff(attempt));
                     continue;
@@ -61,7 +60,7 @@ final class SecTickerClient {
                     return response.body();
                 }
                 if (status != 429 && status != 500 && status != 502 && status != 503 && status != 504) {
-                    throw new SecDirectoryException("SEC ticker directory returned HTTP " + status + ".");
+                    throw new SecDirectoryException("SEC data source returned HTTP " + status + ".");
                 }
 
                 Instant now = Instant.now();
@@ -71,7 +70,7 @@ final class SecTickerClient {
                 // Preserve the pause across requests, even if this call cannot wait.
                 limiter.pauseUntil(deadline);
                 if (attempt == MAX_ATTEMPTS || deadline.isAfter(now.plus(MAX_RETRY_WAIT))) {
-                    throw new SecDirectoryException("SEC ticker directory is temporarily unavailable.");
+                    throw new SecDirectoryException("SEC data source is temporarily unavailable.");
                 }
                 Duration wait = Duration.between(Instant.now(), deadline);
                 if (!wait.isNegative()) {
@@ -80,7 +79,7 @@ final class SecTickerClient {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new SecDirectoryException("SEC ticker directory request was interrupted.", e);
+            throw new SecDirectoryException("SEC data source request was interrupted.", e);
         }
     }
 

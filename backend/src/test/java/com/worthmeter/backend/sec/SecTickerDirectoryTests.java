@@ -21,7 +21,7 @@ class SecTickerDirectoryTests {
     private static final String AGENT = "Example App contact@example.org";
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
-    private final SecTickerClient client = mock(SecTickerClient.class);
+    private final SecHttpClient client = mock(SecHttpClient.class);
     private final Clock clock = mock(Clock.class);
     private final SecTickerDirectory directory =
             new SecTickerDirectory(client, new SecTickerParser(JsonMapper.builder().build()), clock, AGENT);
@@ -33,7 +33,7 @@ class SecTickerDirectoryTests {
             fixture = new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
         when(clock.instant()).thenReturn(NOW);
-        when(client.fetchDirectory(AGENT)).thenReturn(fixture);
+        when(client.fetch(SecTickerDirectory.SOURCE, AGENT)).thenReturn(fixture);
     }
 
     @Test
@@ -42,7 +42,7 @@ class SecTickerDirectoryTests {
                 .containsExactly(new SecTickerDirectory.Company("EXMP.A", "Example Corporation", "0000000017"));
         assertThat(directory.findTicker("EXMP-A")).isEmpty();
         assertThat(directory.findTicker("EXMP-B")).hasSize(1);
-        verify(client).fetchDirectory(AGENT);
+        verify(client).fetch(SecTickerDirectory.SOURCE, AGENT);
     }
 
     @Test
@@ -70,16 +70,16 @@ class SecTickerDirectoryTests {
     void expiresCacheAndSuppressesRepeatedFailedRefreshes() {
         assertThat(directory.findTicker("EXMP")).hasSize(2);
         when(clock.instant()).thenReturn(NOW.plusSeconds(86_400));
-        when(client.fetchDirectory(AGENT)).thenReturn("{\"0\":{\"ticker\":\"EXMP\"}}", fixture);
+        when(client.fetch(SecTickerDirectory.SOURCE, AGENT)).thenReturn("{\"0\":{\"ticker\":\"EXMP\"}}", fixture);
 
         assertThatThrownBy(() -> directory.findTicker("EXMP"))
                 .isInstanceOf(SecDirectoryException.class).hasMessageContaining("invalid company entry");
         assertThatThrownBy(() -> directory.findTicker("EXMP"))
                 .isInstanceOf(SecDirectoryException.class).hasMessageContaining("paused");
-        verify(client, times(2)).fetchDirectory(AGENT);
+        verify(client, times(2)).fetch(SecTickerDirectory.SOURCE, AGENT);
 
         when(clock.instant()).thenReturn(NOW.plusSeconds(86_430));
         assertThat(directory.findTicker("EXMP")).hasSize(2);
-        verify(client, times(3)).fetchDirectory(AGENT);
+        verify(client, times(3)).fetch(SecTickerDirectory.SOURCE, AGENT);
     }
 }
