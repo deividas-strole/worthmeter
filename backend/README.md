@@ -37,4 +37,31 @@ The service is internal. The mobile-facing search endpoint is part of Milestone 
 
 Both feeds share the ticker directory's SEC HTTP client and request protections. They share one least-recently-used cache capped at 32 entries and 16 million JSON characters per backend instance. Successful results expire after 24 hours. Failed lookups have a 30-second cooldown, subject to SEC `Retry-After`, and expired data is withheld. These clients are internal.
 
-`SecFactExtractor` reads observations for caller-specified taxonomy and concept pairs from a Company Facts document, such as US GAAP operating cash flow or DEI common shares outstanding. It retains separate observations for each reported unit, period and filing, including amendments. Amounts use `BigDecimal` and a missing amount remains null. An absent concept yields no observations. Filing accessions and dates, source URL, CIK and retrieval time travel with the observation. Annual selection, reported free cash flow derivation and share eligibility are pending methodology review.
+`SecFactExtractor` reads observations for caller-specified taxonomy and concept pairs from a Company Facts document, such as US GAAP operating cash flow or DEI common shares outstanding. It retains separate observations for each reported unit, period and filing, including amendments. Amounts use `BigDecimal` and a missing amount remains null. An absent concept yields no observations. Filing accessions and dates, source URL, CIK and retrieval time travel with the observation.
+
+## Annual financial normalization
+
+`CompanyFinancialsService.load(cik, listing, asOf, evidence)` is the internal entry point. It uses current Submissions filing metadata and Company Facts. Annual selections use matching fiscal dates, USD amounts reported under US GAAP, and a single supported filing accession. The service returns up to ten annual periods and reasons for missing data. An annual period with no verified dates or usable facts appears as a gap between returned rows or as an incomplete-history flag. Submissions archive files are outside this implementation.
+
+| Observation | Initial concept |
+| --- | --- |
+| Operating cash flow | `us-gaap:NetCashProvidedByUsedInOperatingActivities` |
+| Capex | `us-gaap:PaymentsToAcquirePropertyPlantAndEquipment` |
+| Long-term debt proceeds and repayments | `us-gaap:ProceedsFromIssuanceOfLongTermDebt` and `us-gaap:RepaymentsOfLongTermDebt` |
+| Point-in-time cash and debt | `us-gaap:CashAndCashEquivalentsAtCarryingValue`, `us-gaap:LongTermDebtCurrent`, and `us-gaap:LongTermDebtNoncurrent` as separate amounts |
+| Point-in-time common shares | `dei:EntityCommonStockSharesOutstanding` |
+
+The selected payment and proceeds concepts use nonnegative magnitudes. This mapping accepts those magnitudes as supplied and flags unexpected negative observations for review. A financing review must establish that these debt concepts cover the applicable flows without overlap or document an explicit zero. A listing review establishes coverage, and a share review ties the share count and corporate-action check to the listing, filing, and applicable dates. Without this evidence, the service withholds the affected FCFE, verified share count, or valuation base. No review evidence for real companies is bundled.
+
+### Representative filing checks
+
+The table records manual filing values in millions of USD except for point-in-time share counts. FCF was recalculated directly from the two cash-flow statement lines.
+
+| Filing and annual period end | CFO | Capex outflow | CFO minus capex | Cover-page shares and date |
+| --- | ---: | ---: | ---: | --- |
+| Apple 2025 10-K, September 27, 2025 | 111,482 | 12,715 | 98,767 | 14,776,353,000 on October 17, 2025 |
+| Microsoft 2025 10-K, June 30, 2025 | 136,162 | 64,551 | 71,611 | 7,433,166,379 on July 24, 2025 |
+
+Apple reported term-debt proceeds of 4,481 and repayments of 10,932, with a separate net commercial-paper repayment of 2,032. Microsoft reported debt proceeds of zero and repayments of 3,216, with a separate net repayment of 5,746 for debt with maturities of 90 days or less. Those separate lines demonstrate why term-debt observations alone cannot establish complete net borrowing. No automated eligibility conclusion was made for either company. [Apple filing](https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm) · [Microsoft filing](https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/msft-20250630.htm)
+
+For an independent check, use the filing accession to match SEC observations, confirm their actual dates and units, convert the statement's displayed millions to unscaled USD, then compare each value with the statement and cover page. Verify any additional financing flows against the notes before supplying review evidence. Automated tests use fictional data. The manual checks above establish filing-side expectations and do not validate a live end-to-end normalization run.
