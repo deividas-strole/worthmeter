@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "decimal.js": "10.6.0",
     "expo": "~58.1.2",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
@@ -17,6 +18,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "test": "node --test src/valuation/dcf.test.ts",
     "typecheck": "tsc --noEmit",
     "export:android": "expo export --platform android"
   },

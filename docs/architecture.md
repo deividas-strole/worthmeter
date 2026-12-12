@@ -27,7 +27,7 @@ Free educational stock fair-value calculator. No live stock prices, account regi
 
 ## Valuation safeguards
 
-The exact cash-flow model and default assumptions remain to be finalized. Match the cash-flow definition with its discount rate and debt treatment. Reject terminal growth greater than or equal to the discount rate. Handle missing inputs, restatements, fiscal periods, stock splits and share classes explicitly. Initially exclude financial companies and REITs unless a suitable model is implemented. Do not present estimates as market prices or investment recommendations.
+The backend determines eligibility and supplies the verified median FCFE base and point-in-time shares. The mobile valuation module validates those inputs and calculates five-year equity DCF scenarios at the user-adjustable cost of equity. It requires a minimum two-percentage-point spread over terminal growth. Financial amounts stay in decimal form through calculation, and the display value is rounded to cents. See the [approved methodology](valuation-methodology.md) for coverage and [mobile README](../mobile/README.md) for precision and verification.
 
 ## Infrastructure
 
