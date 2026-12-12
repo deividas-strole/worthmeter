@@ -5,6 +5,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -25,15 +26,17 @@ final class SecHttpClient {
 
     private final HttpClient http;
     private final SecRequestLimiter limiter;
+    private final Clock clock;
 
-    SecHttpClient(HttpClient http, SecRequestLimiter limiter) {
+    SecHttpClient(HttpClient http, SecRequestLimiter limiter, Clock clock) {
         this.http = http;
         this.limiter = limiter;
+        this.clock = clock;
     }
 
     String fetch(URI source, String userAgent) {
         if (!DESCRIPTIVE_AGENT.matcher(userAgent).matches()) {
-            throw new SecDirectoryException("Set WORTHMETER_SEC_USER_AGENT to an application name and contact email.");
+            throw SecDirectoryException.configuration("Set WORTHMETER_SEC_USER_AGENT to an application name and contact email.");
         }
         HttpRequest request = HttpRequest.newBuilder(source)
                 .header("User-Agent", userAgent)
@@ -50,7 +53,7 @@ final class SecHttpClient {
                     response = http.send(request, HttpResponse.BodyHandlers.ofString());
                 } catch (IOException e) {
                     if (attempt == MAX_ATTEMPTS) {
-                        throw new SecDirectoryException("SEC data source request failed.", e);
+                        throw SecDirectoryException.transportFailure("SEC data source request failed.", e);
                     }
                     Thread.sleep(backoff(attempt));
                     continue;
@@ -63,23 +66,23 @@ final class SecHttpClient {
                     throw new SecDirectoryException("SEC data source returned HTTP " + status + ".");
                 }
 
-                Instant now = Instant.now();
+                Instant now = clock.instant();
                 Instant deadline = response.headers().firstValue("Retry-After")
                         .flatMap(value -> retryDeadline(value, now))
                         .orElse(now.plus(backoff(attempt)));
                 // Preserve the pause across requests, even if this call cannot wait.
                 limiter.pauseUntil(deadline);
                 if (attempt == MAX_ATTEMPTS || deadline.isAfter(now.plus(MAX_RETRY_WAIT))) {
-                    throw new SecDirectoryException("SEC data source is temporarily unavailable.");
+                    throw SecDirectoryException.unavailable("SEC data source is temporarily unavailable.", deadline);
                 }
-                Duration wait = Duration.between(Instant.now(), deadline);
+                Duration wait = Duration.between(clock.instant(), deadline);
                 if (!wait.isNegative()) {
                     Thread.sleep(wait);
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new SecDirectoryException("SEC data source request was interrupted.", e);
+            throw SecDirectoryException.transportFailure("SEC data source request was interrupted.", e);
         }
     }
 

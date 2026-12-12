@@ -1,6 +1,6 @@
 # WorthMeter — REST API specification
 
-Status: Approved MVP contract under issue #8 on December 11, 2026. The routes and HTTP contract tests are tracked separately in issue #9.
+Status: Approved MVP contract under issue #8 on December 11, 2026. Issue #9 implements the routes and HTTP contract tests.
 
 The API uses JSON over HTTPS in production, with base path `/api/v1` and no user authentication in the MVP. The backend serves normalized financial inputs. Mobile performs DCF calculations locally using the [approved methodology](valuation-methodology.md).
 

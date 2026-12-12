@@ -53,15 +53,15 @@ final class TreasuryYieldClient {
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
-            throw new TreasuryYieldException("Treasury yield request was interrupted.", e);
+            throw new TreasuryYieldException("Treasury yield request was interrupted.", Instant.MIN, e);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw new TreasuryYieldException("Treasury yield request timed out.", e);
+            throw new TreasuryYieldException("Treasury yield request timed out.", Instant.MIN, e);
         } catch (ExecutionException e) {
             if (e.getCause() instanceof TreasuryYieldException failure) {
                 throw failure;
             }
-            throw new TreasuryYieldException("Treasury yield request failed.", e.getCause());
+            throw new TreasuryYieldException("Treasury yield request failed.", Instant.MIN, e.getCause());
         }
 
         Instant receivedAt = clock.instant();

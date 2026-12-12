@@ -47,7 +47,7 @@ public class SecCompanyDataService {
         CacheEntry entry = cache.get(source);
         if (entry != null && clock.instant().isBefore(entry.expiresAt())) {
             if (entry.data() == null) {
-                throw new SecDirectoryException("SEC company data refresh is temporarily paused.");
+                throw SecDirectoryException.unavailable("SEC company data refresh is temporarily paused.", entry.expiresAt());
             }
             return entry.data();
         }
@@ -61,8 +61,9 @@ public class SecCompanyDataService {
             remember(source, new CacheEntry(data, data.retrievedAt().plus(CACHE_TTL)));
             return data;
         } catch (SecDirectoryException e) {
-            remember(source, new CacheEntry(null, clock.instant().plus(FAILURE_COOLDOWN)));
-            throw e;
+            Instant retryAt = e.retryAfterCooldown(clock.instant().plus(FAILURE_COOLDOWN));
+            remember(source, new CacheEntry(null, retryAt));
+            throw e.withRetryDeadline(retryAt);
         }
     }
 

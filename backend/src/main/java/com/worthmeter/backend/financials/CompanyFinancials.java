@@ -12,11 +12,15 @@ import com.worthmeter.backend.sec.SecFilingContextParser.Filing;
 
 public record CompanyFinancials(String cik, String listing, LocalDate asOf, List<Annual> annual,
                                 List<Fact> balances, Fact verifiedShares, BigDecimal eligibleBaseFcfe,
-                                Set<Reason> reasons) {
+                                Set<Reason> reasons, List<LocalDate> basePeriodEnds,
+                                Set<Reason> eligibilityReasons, Set<Reason> warnings) {
     public CompanyFinancials {
         annual = List.copyOf(annual);
         balances = List.copyOf(balances);
         reasons = Set.copyOf(reasons);
+        basePeriodEnds = List.copyOf(basePeriodEnds);
+        eligibilityReasons = Set.copyOf(eligibilityReasons);
+        warnings = Set.copyOf(warnings);
     }
 
     public record Period(LocalDate start, LocalDate end) {}

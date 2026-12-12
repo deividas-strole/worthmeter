@@ -117,7 +117,8 @@ final class AnnualFinancialNormalizer {
         }
         assessListing(evidence, blockers);
         Fact shares = selectShares(cik, asOf, filings, facts, evidence, blockers);
-        BigDecimal base = baseFcfe(annualEnds.descendingSet().stream().limit(3).map(rows::get).toList(), blockers);
+        var latest = annualEnds.descendingSet().stream().limit(3).map(rows::get).toList();
+        BigDecimal base = baseFcfe(latest, blockers);
         var balances = new ArrayList<Fact>();
         for (Concept concept : BALANCES) {
             Point point = pointInTime(cik, asOf, filings, facts, concept, "USD");
@@ -127,9 +128,12 @@ final class AnnualFinancialNormalizer {
                 balances.add(point.fact());
             }
         }
+        var warnings = EnumSet.copyOf(reasons);
         reasons.addAll(blockers);
+        var basePeriodEnds = blockers.isEmpty()
+                ? latest.stream().map(row -> row.period().end()).sorted().toList() : List.<LocalDate>of();
         return new CompanyFinancials(cik, listing, asOf, history, balances, shares,
-                blockers.isEmpty() ? base : null, reasons);
+                blockers.isEmpty() ? base : null, reasons, basePeriodEnds, blockers, warnings);
     }
 
     private static Annual select(Period period, Map<String, List<Observation>> byAccession,

@@ -13,6 +13,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +25,8 @@ import org.mockito.ArgumentCaptor;
 class SecHttpClientTests {
     private static final String AGENT = "Example App contact@example.org";
     private final HttpClient http = mock(HttpClient.class);
-    private final SecHttpClient client = new SecHttpClient(http, new SecRequestLimiter());
+    private final Clock clock = Clock.systemUTC();
+    private final SecHttpClient client = new SecHttpClient(http, new SecRequestLimiter(clock), clock);
 
     @Test
     void requiresAContactBeforeSending() {

@@ -19,7 +19,7 @@ $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21'
 .\mvnw.cmd spring-boot:run
 ```
 
-The starter listens on port 8080. A request to `/` returns HTTP 404 until routes are added. The context test starts Spring without contacting upstream services. On macOS or Linux, use `bash ./mvnw` with the same goals.
+The backend listens on port 8080 by default. Use `/api/v1/health` for liveness. A request to `/` returns HTTP 404. Automated tests use mocked providers. On macOS or Linux, use `bash ./mvnw` with the same goals.
 
 ## SEC ticker directory
 
@@ -29,7 +29,7 @@ Set `WORTHMETER_SEC_USER_AGENT` to your application or organization name followe
 
 The backend caches one validated directory of at most 50,000 rows for 24 hours per instance. Concurrent callers share a refresh. Expired data is withheld if refresh fails, and another refresh can be attempted after a 30-second cooldown, subject to SEC `Retry-After`. The shared client spaces requests at 200 ms, uses a five-second connection timeout and ten-second request timeout, and makes at most three attempts for transient failures. Deployments with multiple instances must coordinate their aggregate limit per [SEC fair-access guidance](https://www.sec.gov/about/developer-resources).
 
-The service is internal. The mobile-facing search endpoint is part of Milestone 3.
+The search endpoint uses this service and its cache.
 
 ## SEC submissions and Company Facts
 
@@ -72,6 +72,20 @@ For an independent check, use the filing accession to match SEC observations, co
 
 Each backend instance keeps one result for two hours and shares an in-flight refresh across callers. The request uses a ten-second timeout for the full download and a 2 MiB body limit. A failed refresh withholds expired data, sets a minimum 60-second cooldown, and honors a longer `Retry-After`. A failed current-year HTTP or XML request does not trigger a previous-year request. Treasury access requires no SEC User-Agent configuration. The yield is informational and has no effect on valuation availability or cost of equity.
 
-To verify manually from Java, start the Spring context, get the `TreasuryYieldService` bean, and call `latest()`. Find its observation date in the official table and compare the **10 Yr** value. Call `latest()` again and compare the source and retrieval timestamp to check cache reuse. There is no public route for this service yet. [Official daily rates table](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve)
+To verify manually, call the Treasury endpoint below. Find its observation date in the official table and compare the **10 Yr** value. Call the endpoint again within two hours and compare the source and retrieval timestamp to check cache reuse. [Official daily rates table](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve)
 
 The live Java check on December 11, 2026 returned **4.88%** for the December 11 observation, matching the **10 Yr** column in Treasury's official CSV. A second call returned the same cached result and retrieval timestamp. [Treasury 2026 daily rates CSV](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv)
+
+## Local REST API checks
+
+Start the backend with the Maven command above. In Postman, set the method to **GET**, enter one URL, and choose **Send**. Configure `WORTHMETER_SEC_USER_AGENT` before starting the backend for the three company routes.
+
+| Local URL | Expected response |
+| --- | --- |
+| `http://localhost:8080/api/v1/health` | `200` with `{"status":"UP"}`, even when provider access is unavailable. |
+| `http://localhost:8080/api/v1/companies/search?q=AAPL&limit=5` | `200` with matching identities, including CIK `0000320193` for Apple when present in the directory. |
+| `http://localhost:8080/api/v1/companies/AAPL/profile?cik=0000320193` | `200` with Apple identity, available SIC and industry, and `UNVERIFIED` coverage when no trusted evidence provider is configured. |
+| `http://localhost:8080/api/v1/companies/AAPL/financials?cik=0000320193` | `200` with supported annual rows and provenance. Compare the row's period, accession, and amounts against the linked filing. `valuationInputs` remains null without verified evidence. |
+| `http://localhost:8080/api/v1/market/risk-free-rate` | `200` with the informational `10Y` rate in percentage points, its observation date, and source URL. |
+
+For a validation check, send a search request with `limit=51` and expect `400 INVALID_LIMIT`. The [API contract](../docs/api-specification.md) defines the exact response fields, decimal strings, and failure codes. No production evidence provider or client-facing quota is configured.

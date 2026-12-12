@@ -26,7 +26,7 @@ public class SecTickerDirectory {
     private final Clock clock;
     private final String userAgent;
 
-    private Set<Company> companies = Set.of();
+    private Snapshot snapshot;
     private Instant expiresAt = Instant.MIN;
     private Instant retryAt = Instant.MIN;
 
@@ -39,46 +39,60 @@ public class SecTickerDirectory {
     }
 
     public List<Company> search(String query, int limit) {
+        return searchWithTimestamp(query, limit).companies();
+    }
+
+    public Matches searchWithTimestamp(String query, int limit) {
         if (query == null || query.isBlank() || query.strip().length() > 100 || limit < 1 || limit > 50) {
             throw new IllegalArgumentException("Supply a search query up to 100 characters and a limit from 1 to 50.");
         }
         String normalized = query.strip().toUpperCase(Locale.ROOT);
-        return directory().stream()
+        Snapshot current = directory();
+        var matches = current.companies().stream()
                 .map(company -> new Match(company, rank(company, normalized)))
                 .filter(match -> match.rank() < 4)
                 .sorted(Comparator.comparingInt(Match::rank).thenComparing(Match::company, COMPANY_ORDER))
                 .limit(limit)
                 .map(Match::company)
                 .toList();
+        return new Matches(matches, current.retrievedAt());
     }
 
     // Return every exact match so callers can resolve ambiguity explicitly.
     public List<Company> findTicker(String ticker) {
+        return findTickerWithTimestamp(ticker).companies();
+    }
+
+    public Matches findTickerWithTimestamp(String ticker) {
         if (ticker == null || ticker.isBlank() || ticker.strip().length() > 32) {
             throw new IllegalArgumentException("Supply a ticker up to 32 characters.");
         }
         String symbol = ticker.strip().toUpperCase(Locale.ROOT);
-        return directory().stream()
+        Snapshot current = directory();
+        var matches = current.companies().stream()
                 .filter(company -> company.ticker().equals(symbol))
                 .sorted(COMPANY_ORDER)
                 .toList();
+        return new Matches(matches, current.retrievedAt());
     }
 
-    private synchronized Set<Company> directory() {
+    private synchronized Snapshot directory() {
         Instant now = clock.instant();
         if (now.isBefore(expiresAt)) {
-            return companies;
+            return snapshot;
         }
         if (now.isBefore(retryAt)) {
-            throw new SecDirectoryException("SEC ticker directory refresh is temporarily paused.");
+            throw SecDirectoryException.unavailable("SEC ticker directory refresh is temporarily paused.", retryAt);
         }
         try {
-            companies = parser.parse(client.fetch(SOURCE, userAgent));
+            String body = client.fetch(SOURCE, userAgent);
+            Instant retrievedAt = clock.instant();
+            snapshot = new Snapshot(parser.parse(body), retrievedAt);
             expiresAt = clock.instant().plus(CACHE_TTL);
-            return companies;
+            return snapshot;
         } catch (SecDirectoryException e) {
-            retryAt = clock.instant().plus(FAILURE_COOLDOWN);
-            throw e;
+            retryAt = e.retryAfterCooldown(clock.instant().plus(FAILURE_COOLDOWN));
+            throw e.withRetryDeadline(retryAt);
         }
     }
 
@@ -97,5 +111,7 @@ public class SecTickerDirectory {
     }
 
     public record Company(String ticker, String name, String cik) {}
+    public record Matches(List<Company> companies, Instant retrievedAt) {}
+    private record Snapshot(Set<Company> companies, Instant retrievedAt) {}
     private record Match(Company company, int rank) {}
 }

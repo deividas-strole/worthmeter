@@ -1,5 +1,6 @@
 package com.worthmeter.backend.financials;
 
+import java.time.Instant;
 import java.time.LocalDate;
 
 import org.springframework.stereotype.Service;
@@ -25,9 +26,18 @@ public class CompanyFinancialsService {
     }
 
     public CompanyFinancials load(String cik, String listing, LocalDate asOf, VerifiedEvidence evidence) {
-        AnnualFinancialNormalizer.validateRequest(cik, listing, asOf, evidence);
-        var filings = filingParser.parse(sec.submissions(cik));
-        var facts = extractor.extract(sec.companyFacts(cik), AnnualFinancialNormalizer.CONCEPTS);
-        return normalizer.normalize(cik, listing, asOf, filings, facts, evidence);
+        return loadWithSources(cik, listing, asOf, evidence).financials();
     }
+
+    public Result loadWithSources(String cik, String listing, LocalDate asOf, VerifiedEvidence evidence) {
+        AnnualFinancialNormalizer.validateRequest(cik, listing, asOf, evidence);
+        var submissions = sec.submissions(cik);
+        var filings = filingParser.parse(submissions);
+        var companyFacts = sec.companyFacts(cik);
+        var facts = extractor.extract(companyFacts, AnnualFinancialNormalizer.CONCEPTS);
+        return new Result(normalizer.normalize(cik, listing, asOf, filings, facts, evidence),
+                submissions.retrievedAt(), companyFacts.retrievedAt());
+    }
+
+    public record Result(CompanyFinancials financials, Instant submissions, Instant companyFacts) {}
 }

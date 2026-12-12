@@ -1,5 +1,6 @@
 package com.worthmeter.backend.sec;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -11,10 +12,15 @@ final class SecRequestLimiter {
     private static final Duration MIN_INTERVAL = Duration.ofMillis(200);
     private long lastRequest = System.nanoTime() - MIN_INTERVAL.toNanos();
     private Instant pausedUntil = Instant.MIN;
+    private final Clock clock;
+
+    SecRequestLimiter(Clock clock) {
+        this.clock = clock;
+    }
 
     synchronized void acquire() throws InterruptedException {
-        if (Instant.now().isBefore(pausedUntil)) {
-            throw new SecDirectoryException("SEC requests are temporarily paused.");
+        if (clock.instant().isBefore(pausedUntil)) {
+            throw SecDirectoryException.unavailable("SEC requests are temporarily paused.", pausedUntil);
         }
         long waitNanos = MIN_INTERVAL.toNanos() - (System.nanoTime() - lastRequest);
         if (waitNanos > 0) {
