@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices"
+      xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata">
+  <!-- Fictional rates. The July 3 holiday row lacks a ten-year rate. -->
+  <entry><content><m:properties>
+    <d:NEW_DATE>2026-07-06T00:00:00</d:NEW_DATE><d:BC_10YEAR>4.375</d:BC_10YEAR>
+  </m:properties></content></entry>
+  <entry><content><m:properties>
+    <d:NEW_DATE>2026-07-02T00:00:00</d:NEW_DATE><d:BC_10YEAR>4.125</d:BC_10YEAR>
+  </m:properties></content></entry>
+  <entry><content><m:properties>
+    <d:NEW_DATE>2026-07-03T00:00:00</d:NEW_DATE><d:BC_10YEAR m:null="true"/>
+  </m:properties></content></entry>
+  <entry><content><m:properties>
+    <d:NEW_DATE>2026-07-01T00:00:00</d:NEW_DATE><d:BC_10YEAR>4.50</d:BC_10YEAR>
+  </m:properties></content></entry>
+</feed>
