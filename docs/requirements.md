@@ -1,6 +1,6 @@
 # WorthMeter — Product requirements
 
-Status: MVP specification, subject to owner review.
+Status: MVP specification. The valuation methodology and coverage rules were approved on December 11, 2026, under issue #10.
 
 ## Product identity
 
@@ -27,7 +27,16 @@ Status: MVP specification, subject to owner review.
 
 ## MVP coverage
 
-Proposed initial coverage: US-listed, non-financial operating companies reporting in USD under US GAAP, with enough reliable annual data and a compatible share structure. The SEC ticker directory can contain entities outside that coverage; search results are not a guarantee that valuation is supported. Exclude banks, insurers, REITs, funds, unsupported multi-class structures and companies whose cash-flow or share data cannot support the selected model. Negative or volatile cash flows require validation; no unreliable valuation is shown.
+Valuation covers US-listed, non-financial operating companies with consolidated USD US GAAP reporting, one supported common share class, and comparable annual data. Exclude banks, insurers, REITs, funds, ADRs, multi-class structures, and issuers whose preferred shares, noncontrolling interests, or other claims make the common-equity result unreliable. Companies outside valuation coverage can remain searchable and show verified historical facts.
+
+## Approved valuation requirements
+
+- Display historical operating cash flow minus capex separately from estimated free cash flow to equity (FCFE). Value common equity by discounting FCFE at the user-adjustable nominal USD cost of equity. Use verified net borrowing and omit a separate balance-sheet cash or debt adjustment.
+- Use the median FCFE from the latest three consecutive, complete annual periods. Match annual facts by actual period and filing, preserve gaps and provenance, and apply the approved missing-data, restatement, and stability rules. Use a verified point-in-time common share count no more than 180 days old.
+- Use five forecast years and illustrative base defaults of 3% forecast growth, 10% cost of equity, and 2.5% terminal growth. Generate the initial bear and bull scenarios with two-percentage-point changes in forecast growth and offsetting changes in cost of equity. Validate every scenario independently.
+- Display the official 10-year Treasury yield with its observation date as an informational reference. Round USD per-share estimates to cents for display and retain full calculation precision through the model.
+
+See the [approved valuation methodology](valuation-methodology.md) for the detailed rules, input bounds, and examples.
 
 ## Nonfunctional requirements
 
@@ -47,4 +56,4 @@ Market quotes, automatic beta and market-implied WACC, broker integrations, port
 
 ## Open decisions
 
-Approve the valuation model, forecast horizon, default assumption policy, eligibility thresholds, share-class policy, display rounding, cache configuration, package identifier, branding assets and release hosting before relevant implementation. See valuation-methodology.md and api-specification.md for proposals.
+Review the detailed SEC concept mapping against filings during the financial-data design. The API numeric representation, cache configuration, package identifier, branding assets, and release hosting still require review before their respective implementation. See the [draft API specification](api-specification.md) for contract decisions.
