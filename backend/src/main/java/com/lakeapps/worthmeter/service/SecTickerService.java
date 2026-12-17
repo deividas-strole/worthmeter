@@ -9,9 +9,18 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import java.util.Optional;
 
 @Service
 public class SecTickerService {
+
+    private final JsonMapper jsonMapper;
+
+    public SecTickerService(JsonMapper jsonMapper) {
+        this.jsonMapper = jsonMapper;
+    }
 
     private static final String SEC_URL =
             "https://www.sec.gov/files/company_tickers.json";
@@ -20,6 +29,8 @@ public class SecTickerService {
 
     @Value("${sec.user-agent:}")
     private String userAgent;
+
+    public record Company(int cik, String ticker, String name) {}
 
     public String getTickerDirectory()
             throws IOException, InterruptedException {
@@ -44,4 +55,25 @@ public class SecTickerService {
 
         return response.body();
     }
+
+    public Optional<Company> findByTicker(String ticker)
+            throws IOException, InterruptedException {
+
+        JsonNode directory = jsonMapper.readTree(getTickerDirectory());
+
+        for (JsonNode company : directory) {
+            if (company.get("ticker").asString()
+                    .equalsIgnoreCase(ticker.trim())) {
+
+                return Optional.of(new Company(
+                        company.get("cik_str").asInt(),
+                        company.get("ticker").asString(),
+                        company.get("title").asString()
+                ));
+            }
+        }
+
+        return Optional.empty();
+    }
+
 }
