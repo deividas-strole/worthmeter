@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.http.ResponseEntity;
+import com.lakeapps.worthmeter.service.SecCompanyFactsService;
 
 import java.io.IOException;
 
@@ -12,9 +13,14 @@ import java.io.IOException;
 public class CompanyController {
 
     private final SecTickerService secTickerService;
+    private final SecCompanyFactsService secCompanyFactsService;
 
-    public CompanyController(SecTickerService secTickerService) {
+    public CompanyController(
+            SecTickerService secTickerService,
+            SecCompanyFactsService secCompanyFactsService) {
+
         this.secTickerService = secTickerService;
+        this.secCompanyFactsService = secCompanyFactsService;
     }
 
     @GetMapping(value = "/api/companies/tickers",
@@ -37,5 +43,28 @@ public class CompanyController {
         return ResponseEntity.of(
                 secTickerService.findByTicker(ticker)
         );
+    }
+
+    @GetMapping(value = "/api/companies/financials",
+            produces = "application/json")
+    public ResponseEntity<String> getFinancials(
+            @RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        var company = secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        String financials = secCompanyFactsService.getCompanyFacts(
+                company.get().cik()
+        );
+
+        return ResponseEntity.ok(financials);
     }
 }
