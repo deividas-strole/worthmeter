@@ -1,13 +1,15 @@
 package com.lakeapps.worthmeter.controller;
 
 import com.lakeapps.worthmeter.service.SecTickerService;
+import com.lakeapps.worthmeter.service.SecCompanyFactsService;
+
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.http.ResponseEntity;
-import com.lakeapps.worthmeter.service.SecCompanyFactsService;
 
 import java.io.IOException;
+import java.util.List;
 
 @RestController
 public class CompanyController {
@@ -66,5 +68,30 @@ public class CompanyController {
         );
 
         return ResponseEntity.ok(financials);
+    }
+
+    @GetMapping("/api/companies/operating-cash-flow")
+    public ResponseEntity<List<SecCompanyFactsService.AnnualCashFlow>>
+    getOperatingCashFlow(@RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        var company = secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        var cashFlows = secCompanyFactsService
+                .getAnnualOperatingCashFlows(company.get().cik());
+
+        if (cashFlows.isEmpty()) {
+            return ResponseEntity.status(422).build();
+        }
+
+        return ResponseEntity.ok(cashFlows);
     }
 }
