@@ -119,4 +119,29 @@ public class CompanyController {
 
         return ResponseEntity.ok(cashFlows);
     }
+
+    @GetMapping("/api/companies/shares-outstanding")
+    public ResponseEntity<SecCompanyFactsService.SharesOutstanding>
+    getSharesOutstanding(@RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        var company = secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        var shares = secCompanyFactsService
+                .getLatestSharesOutstanding(company.get().cik());
+
+        if (shares.isEmpty()) {
+            return ResponseEntity.status(422).build();
+        }
+
+        return ResponseEntity.ok(shares.get());
+    }
 }

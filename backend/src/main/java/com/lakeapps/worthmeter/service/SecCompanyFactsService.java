@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.ArrayList;
+import java.util.Optional;
 
 @Service
 public class SecCompanyFactsService {
@@ -60,6 +61,13 @@ public class SecCompanyFactsService {
             BigDecimal operatingCashFlowUsd,
             BigDecimal capitalExpendituresUsd,
             BigDecimal freeCashFlowUsd,
+            LocalDate filed,
+            String accessionNumber
+    ) {}
+
+    public record SharesOutstanding(
+            BigDecimal shares,
+            LocalDate asOf,
             LocalDate filed,
             String accessionNumber
     ) {}
@@ -216,5 +224,76 @@ public class SecCompanyFactsService {
         }
 
         return List.copyOf(results);
+    }
+
+    public Optional<SharesOutstanding> getLatestSharesOutstanding(int cik)
+            throws IOException, InterruptedException {
+
+        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+
+        JsonNode observations = root
+                .path("facts")
+                .path("dei")
+                .path("EntityCommonStockSharesOutstanding")
+                .path("units")
+                .path("shares");
+
+        if (!observations.isArray()) {
+            return Optional.empty();
+        }
+
+        SharesOutstanding latest = null;
+
+        for (JsonNode fact : observations) {
+
+            if (!fact.hasNonNull("end") ||
+                    !fact.hasNonNull("filed") ||
+                    !fact.hasNonNull("accn") ||
+                    !fact.hasNonNull("form") ||
+                    !fact.hasNonNull("val") ||
+                    !fact.get("val").isNumber()) {
+                continue;
+            }
+
+            String form = fact.get("form").asString();
+
+            if (!form.equals("10-K") &&
+                    !form.equals("10-K/A") &&
+                    !form.equals("10-Q") &&
+                    !form.equals("10-Q/A")) {
+                continue;
+            }
+
+            LocalDate asOf = LocalDate.parse(
+                    fact.get("end").asString()
+            );
+
+            LocalDate filed = LocalDate.parse(
+                    fact.get("filed").asString()
+            );
+
+            BigDecimal shares = fact.get("val").decimalValue();
+
+            if (shares.signum() <= 0 ||
+                    shares.stripTrailingZeros().scale() > 0 ||
+                    asOf.isAfter(filed)) {
+                continue;
+            }
+
+            if (latest == null ||
+                    asOf.isAfter(latest.asOf()) ||
+                    (asOf.equals(latest.asOf()) &&
+                            filed.isAfter(latest.filed()))) {
+
+                latest = new SharesOutstanding(
+                        shares,
+                        asOf,
+                        filed,
+                        fact.get("accn").asString()
+                );
+            }
+        }
+
+        return Optional.ofNullable(latest);
     }
 }
