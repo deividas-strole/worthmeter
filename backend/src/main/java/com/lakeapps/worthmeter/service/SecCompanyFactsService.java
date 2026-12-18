@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.ArrayList;
 
 @Service
 public class SecCompanyFactsService {
@@ -28,6 +29,12 @@ public class SecCompanyFactsService {
             "https://data.sec.gov/api/xbrl/companyfacts/CIK%s.json";
 
     private static final int MAX_HISTORY_YEARS = 10;
+
+    private static final String OPERATING_CASH_FLOW =
+            "NetCashProvidedByUsedInOperatingActivities";
+
+    private static final String CAPITAL_EXPENDITURES =
+            "PaymentsToAcquirePropertyPlantAndEquipment";
 
     private final JsonMapper jsonMapper;
     private final HttpClient httpClient = HttpClient.newHttpClient();
@@ -43,6 +50,16 @@ public class SecCompanyFactsService {
             LocalDate start,
             LocalDate end,
             BigDecimal amountUsd,
+            LocalDate filed,
+            String accessionNumber
+    ) {}
+
+    public record AnnualFreeCashFlow(
+            LocalDate start,
+            LocalDate end,
+            BigDecimal operatingCashFlowUsd,
+            BigDecimal capitalExpendituresUsd,
+            BigDecimal freeCashFlowUsd,
             LocalDate filed,
             String accessionNumber
     ) {}
@@ -74,15 +91,13 @@ public class SecCompanyFactsService {
         return response.body();
     }
 
-    public List<AnnualCashFlow> getAnnualOperatingCashFlows(int cik)
-            throws IOException, InterruptedException {
-
-        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+    private List<AnnualCashFlow> extractAnnualCashFlows(
+            JsonNode root, String concept) {
 
         JsonNode observations = root
                 .path("facts")
                 .path("us-gaap")
-                .path("NetCashProvidedByUsedInOperatingActivities")
+                .path(concept)
                 .path("units")
                 .path("USD");
 
@@ -148,5 +163,58 @@ public class SecCompanyFactsService {
                 .stream()
                 .limit(MAX_HISTORY_YEARS)
                 .toList();
+    }
+
+    public List<AnnualCashFlow> getAnnualOperatingCashFlows(int cik)
+            throws IOException, InterruptedException {
+
+        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+
+        return extractAnnualCashFlows(root, OPERATING_CASH_FLOW);
+    }
+
+    public List<AnnualFreeCashFlow> getAnnualFreeCashFlows(int cik)
+            throws IOException, InterruptedException {
+
+        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+
+        List<AnnualCashFlow> operatingCashFlows =
+                extractAnnualCashFlows(root, OPERATING_CASH_FLOW);
+
+        List<AnnualCashFlow> capitalExpenditures =
+                extractAnnualCashFlows(root, CAPITAL_EXPENDITURES);
+
+        List<AnnualFreeCashFlow> results = new ArrayList<>();
+
+        for (AnnualCashFlow ocf : operatingCashFlows) {
+
+            AnnualCashFlow capex = capitalExpenditures.stream()
+                    .filter(item -> item.start().equals(ocf.start()))
+                    .filter(item -> item.end().equals(ocf.end()))
+                    .filter(item -> item.accessionNumber()
+                            .equals(ocf.accessionNumber()))
+                    .filter(item -> item.amountUsd().signum() >= 0)
+                    .findFirst()
+                    .orElse(null);
+
+            BigDecimal capexUsd =
+                    capex == null ? null : capex.amountUsd();
+
+            BigDecimal fcfUsd = capexUsd == null
+                    ? null
+                    : ocf.amountUsd().subtract(capexUsd);
+
+            results.add(new AnnualFreeCashFlow(
+                    ocf.start(),
+                    ocf.end(),
+                    ocf.amountUsd(),
+                    capexUsd,
+                    fcfUsd,
+                    ocf.filed(),
+                    ocf.accessionNumber()
+            ));
+        }
+
+        return List.copyOf(results);
     }
 }

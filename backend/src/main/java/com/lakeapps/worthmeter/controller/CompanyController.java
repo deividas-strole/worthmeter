@@ -94,4 +94,29 @@ public class CompanyController {
 
         return ResponseEntity.ok(cashFlows);
     }
+
+    @GetMapping("/api/companies/free-cash-flow")
+    public ResponseEntity<List<SecCompanyFactsService.AnnualFreeCashFlow>>
+    getFreeCashFlow(@RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        var company = secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        var cashFlows = secCompanyFactsService
+                .getAnnualFreeCashFlows(company.get().cik());
+
+        if (cashFlows.isEmpty()) {
+            return ResponseEntity.status(422).build();
+        }
+
+        return ResponseEntity.ok(cashFlows);
+    }
 }
