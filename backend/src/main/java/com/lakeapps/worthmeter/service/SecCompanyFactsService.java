@@ -14,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
@@ -69,8 +70,15 @@ public class SecCompanyFactsService {
             BigDecimal shares,
             LocalDate asOf,
             LocalDate filed,
-            String accessionNumber
-    ) {}
+            String accessionNumber,
+            Map<String, BigDecimal> sharesByClass,
+            Boolean preferredDetectedOnCover
+    ) {
+        public SharesOutstanding(BigDecimal shares, LocalDate asOf,
+                                 LocalDate filed, String accessionNumber) {
+            this(shares, asOf, filed, accessionNumber, Map.of(), null);
+        }
+    }
 
     public record BalanceSheetFact(
             BigDecimal amountUsd,
@@ -94,7 +102,7 @@ public class SecCompanyFactsService {
 
         String formattedCik = String.format(Locale.ROOT, "%010d", cik);
 
-        return downloadSecJson(SEC_URL.formatted(formattedCik));
+        return downloadSecDocument(SEC_URL.formatted(formattedCik));
     }
 
     public JsonNode getCompanyProfile(int cik)
@@ -105,10 +113,10 @@ public class SecCompanyFactsService {
         String url = "https://data.sec.gov/submissions/CIK%s.json"
                 .formatted(formattedCik);
 
-        return jsonMapper.readTree(downloadSecJson(url));
+        return jsonMapper.readTree(downloadSecDocument(url));
     }
 
-    private String downloadSecJson(String url)
+    private String downloadSecDocument(String url)
             throws IOException, InterruptedException {
 
         if (userAgent.isBlank()) {
@@ -217,8 +225,14 @@ public class SecCompanyFactsService {
     public List<AnnualFreeCashFlow> getAnnualFreeCashFlows(int cik)
             throws IOException, InterruptedException {
 
-        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+        return extractAnnualFreeCashFlows(loadCompanyFacts(cik));
+    }
 
+    public JsonNode loadCompanyFacts(int cik) throws IOException, InterruptedException {
+        return jsonMapper.readTree(getCompanyFacts(cik));
+    }
+
+    public List<AnnualFreeCashFlow> extractAnnualFreeCashFlows(JsonNode root) {
         List<AnnualCashFlow> operatingCashFlows =
                 extractAnnualCashFlows(root, OPERATING_CASH_FLOW);
 
@@ -259,10 +273,77 @@ public class SecCompanyFactsService {
         return List.copyOf(results);
     }
 
-    public Optional<SharesOutstanding> getLatestSharesOutstanding(int cik)
+    public Optional<SharesOutstanding> getLatestSharesOutstanding(
+            SecTickerService.Company company) throws IOException, InterruptedException {
+        int cik = company.cik();
+        if (!SecShareClasses.reviewed(cik)) return getCompanyWideShares(loadCompanyFacts(cik));
+        if (!SecShareClasses.supports(cik, company.ticker())) return Optional.empty();
+        return readClassShares(cik, getCompanyProfile(cik));
+    }
+
+    public Optional<SharesOutstanding> getLatestSharesOutstanding(
+            SecTickerService.Company company, JsonNode profile, JsonNode facts)
             throws IOException, InterruptedException {
 
-        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+        int cik = company.cik();
+        if (SecShareClasses.reviewed(cik)) {
+            if (!SecShareClasses.supports(cik, company.ticker())) return Optional.empty();
+            return readClassShares(cik, profile);
+        }
+        return getCompanyWideShares(facts);
+    }
+
+    private record Report(String accession, String document,
+                          LocalDate periodEnd, LocalDate filed) {}
+
+    private Optional<Report> latestReport(JsonNode profile) {
+        JsonNode recent = profile.path("filings").path("recent");
+        JsonNode forms = recent.path("form");
+        if (!forms.isArray()) return Optional.empty();
+
+        Report latest = null;
+        for (int i = 0; i < forms.size(); i++) {
+            String form = forms.path(i).asString("");
+            if (!List.of("10-K", "10-K/A", "10-Q", "10-Q/A").contains(form)) continue;
+            try {
+                Report report = new Report(
+                        recent.path("accessionNumber").path(i).asString(""),
+                        recent.path("primaryDocument").path(i).asString(""),
+                        LocalDate.parse(recent.path("reportDate").path(i).asString("")),
+                        LocalDate.parse(recent.path("filingDate").path(i).asString("")));
+                if (latest == null || report.periodEnd().isAfter(latest.periodEnd())
+                        || (report.periodEnd().equals(latest.periodEnd())
+                            && report.filed().isAfter(latest.filed()))) {
+                    latest = report;
+                }
+            } catch (DateTimeParseException e) {
+                return Optional.empty();
+            }
+        }
+        return Optional.ofNullable(latest);
+    }
+
+    private Optional<SharesOutstanding> readClassShares(int cik, JsonNode profile)
+            throws IOException, InterruptedException {
+        Optional<Report> latest = latestReport(profile);
+        if (latest.isEmpty()) return Optional.empty();
+        Report report = latest.get();
+        if (!report.accession().matches("[0-9]{10}-[0-9]{2}-[0-9]{6}")
+                || !report.document().matches("[A-Za-z0-9_-]+[.]htm")
+                || report.periodEnd().isAfter(report.filed())
+                || report.filed().isAfter(LocalDate.now())) return Optional.empty();
+
+        String url = "https://www.sec.gov/Archives/edgar/data/"
+                + cik + "/" + report.accession().replace("-", "") + "/"
+                + report.document().replace(".htm", "_htm.xml");
+        String xml = downloadSecDocument(url);
+        return SecShareClasses.read(xml, cik, report.periodEnd(), report.filed())
+                .map(counts -> new SharesOutstanding(counts.total(), counts.date(),
+                        report.filed(), report.accession(), counts.byClass(),
+                        counts.preferredDetected()));
+    }
+
+    private Optional<SharesOutstanding> getCompanyWideShares(JsonNode root) {
 
         JsonNode observations = root
                 .path("facts")

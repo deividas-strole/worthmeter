@@ -111,11 +111,16 @@ public class SecTickerService {
     public Optional<Company> findByTicker(String ticker)
             throws IOException, InterruptedException {
 
+        String symbol = ticker.trim();
+        if (symbol.equalsIgnoreCase("Google") || symbol.equalsIgnoreCase("Alphabet")) {
+            symbol = "GOOGL";
+        }
+
         JsonNode directory = getCachedDirectory();
 
         for (JsonNode company : directory) {
             if (company.get("ticker").asString()
-                    .equalsIgnoreCase(ticker.trim())) {
+                    .equalsIgnoreCase(symbol)) {
 
                 return Optional.of(new Company(
                         company.get("cik_str").asInt(),

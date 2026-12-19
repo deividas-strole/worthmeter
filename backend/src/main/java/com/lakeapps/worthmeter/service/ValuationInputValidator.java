@@ -12,6 +12,8 @@ import com.lakeapps.worthmeter.service.SecCompanyFactsService.SharesOutstanding;
 import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.math.BigDecimal;
 
 @Component
 public class ValuationInputValidator {
@@ -131,6 +133,11 @@ public class ValuationInputValidator {
             );
         }
 
+        if (Boolean.TRUE.equals(shareCount.preferredDetectedOnCover())) {
+            return Optional.of("The filing lists preferred stock. Its effect on "
+                    + "common shareholders is not yet included in this model");
+        }
+
         LocalDate today = LocalDate.now();
 
         if (shareCount.asOf().isAfter(shareCount.filed()) ||
@@ -151,7 +158,64 @@ public class ValuationInputValidator {
         return Optional.empty();
     }
 
-    public Optional<String> validateCompanyProfile(JsonNode profile) {
+    // A split ratio can describe a reporting period rather than an effective date.
+    // Never multiply or divide an SEC share count based on this tag alone.
+    public Optional<String> validateStockSplits(JsonNode facts, SharesOutstanding shares) {
+        if (shares == null || shares.asOf() == null || shares.filed() == null) {
+            return Optional.of("Missing share count dates");
+        }
+        if (facts == null || !facts.path("facts").path("us-gaap").isObject()) {
+            return Optional.of("Missing SEC facts for stock split review");
+        }
+
+        JsonNode concept = facts.path("facts").path("us-gaap")
+                .path("StockholdersEquityNoteStockSplitConversionRatio1");
+        if (concept.isMissingNode()) return Optional.empty();
+
+        JsonNode units = concept.path("units");
+        if (!units.isObject() || units.size() == 0) {
+            return Optional.of("Cannot verify stock split data");
+        }
+
+        // Different filings may use different unit labels. We only need evidence
+        // of a change, never the ratio as a multiplier.
+        for (JsonNode observations : units) {
+            if (!observations.isArray() || observations.size() == 0) {
+                return Optional.of("Cannot verify stock split data");
+            }
+            for (JsonNode fact : observations) {
+                LocalDate end;
+                LocalDate filed;
+                try {
+                    end = LocalDate.parse(fact.path("end").asString(""));
+                    filed = LocalDate.parse(fact.path("filed").asString(""));
+                } catch (DateTimeParseException e) {
+                    return Optional.of("Cannot verify stock split dates");
+                }
+
+                // An older period in the same or an earlier report is already
+                // covered by a later share count. Flag later disclosures for review.
+                if (end.isBefore(shares.asOf()) && !filed.isAfter(shares.filed())) {
+                    continue;
+                }
+
+                JsonNode ratio = fact.path("val");
+                if (!ratio.isNumber() || ratio.decimalValue().signum() <= 0) {
+                    return Optional.of("Cannot verify stock split ratio");
+                }
+                if (ratio.decimalValue().compareTo(BigDecimal.ONE) != 0) {
+                    return Optional.of("Possible stock split affecting the share count "
+                            + "dated " + shares.asOf() + ". Verify the post-split count "
+                            + "before valuation (SEC filing " + fact.path("accn").asString("unknown")
+                            + ", filed " + filed + ").");
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<String> validateCompanyProfile(
+            JsonNode profile, SecTickerService.Company company) {
 
         if (profile == null ||
                 !profile.isObject() ||
@@ -177,11 +241,22 @@ public class ValuationInputValidator {
 
         JsonNode tickers = profile.path("tickers");
 
-        if (!tickers.isArray() || tickers.size() != 1) {
+        if (!tickers.isArray() || tickers.size() == 0) {
+            return Optional.of("Missing SEC ticker information");
+        }
 
-            return Optional.of(
-                    "Company ticker structure is not supported"
-            );
+        boolean listed = false;
+        for (JsonNode ticker : tickers) {
+            if (company.ticker().equalsIgnoreCase(ticker.asString(""))) listed = true;
+        }
+        if (!listed) return Optional.of("Ticker does not match SEC profile");
+
+        if (SecShareClasses.reviewed(company.cik())) {
+            if (!SecShareClasses.supports(company.cik(), company.ticker())) {
+                return Optional.of("Only supported common shares can be valued");
+            }
+        } else if (tickers.size() != 1) {
+            return Optional.of("Company ticker structure is not supported");
         }
 
         return Optional.empty();

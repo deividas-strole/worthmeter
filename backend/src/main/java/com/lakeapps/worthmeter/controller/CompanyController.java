@@ -53,23 +53,26 @@ public class CompanyController {
 
         int cik = company.get().cik();
 
+        var profile = secCompanyFactsService.getCompanyProfile(cik);
         Optional<String> problem =
-                valuationInputValidator.validateCompanyProfile(
-                        secCompanyFactsService.getCompanyProfile(cik)
-                );
+                valuationInputValidator.validateCompanyProfile(profile, company.get());
 
         if (problem.isEmpty()) {
+            // Use one SEC response for cash flows, company-wide shares and split facts.
+            var facts = secCompanyFactsService.loadCompanyFacts(cik);
             problem = valuationInputValidator.validateCashFlowHistory(
-                    secCompanyFactsService.getAnnualFreeCashFlows(cik)
+                    secCompanyFactsService.extractAnnualFreeCashFlows(facts)
             );
-        }
 
-        if (problem.isEmpty()) {
-            problem = valuationInputValidator.validateSharesOutstanding(
-                    secCompanyFactsService
-                            .getLatestSharesOutstanding(cik)
-                            .orElse(null)
-            );
+            if (problem.isEmpty()) {
+                var shares = secCompanyFactsService
+                        .getLatestSharesOutstanding(company.get(), profile, facts)
+                        .orElse(null);
+                problem = valuationInputValidator.validateSharesOutstanding(shares);
+                if (problem.isEmpty()) {
+                    problem = valuationInputValidator.validateStockSplits(facts, shares);
+                }
+            }
         }
 
         return ResponseEntity.ok(new ValidationResult(
@@ -174,8 +177,8 @@ public class CompanyController {
     }
 
     @GetMapping("/api/companies/shares-outstanding")
-    public ResponseEntity<SecCompanyFactsService.SharesOutstanding>
-    getSharesOutstanding(@RequestParam("ticker") String ticker)
+    public ResponseEntity<?> getSharesOutstanding(
+            @RequestParam("ticker") String ticker)
             throws IOException, InterruptedException {
 
         if (ticker.isBlank()) {
@@ -189,10 +192,15 @@ public class CompanyController {
         }
 
         var shares = secCompanyFactsService
-                .getLatestSharesOutstanding(company.get().cik());
+                .getLatestSharesOutstanding(company.get());
 
         if (shares.isEmpty()) {
-            return ResponseEntity.status(422).build();
+            return ResponseEntity.status(422).body(
+                    new ValidationResult(
+                            false,
+                            "Shares outstanding are unavailable or conflicting"
+                    )
+            );
         }
 
         return ResponseEntity.ok(shares.get());
