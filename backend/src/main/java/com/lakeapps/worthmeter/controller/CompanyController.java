@@ -4,6 +4,7 @@ import com.lakeapps.worthmeter.service.SecTickerService;
 import com.lakeapps.worthmeter.service.SecCompanyFactsService;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -11,19 +12,64 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import com.lakeapps.worthmeter.service.ValuationInputValidator;
+import com.lakeapps.worthmeter.service.ValidationResult;
 
 @RestController
 public class CompanyController {
 
     private final SecTickerService secTickerService;
     private final SecCompanyFactsService secCompanyFactsService;
+    private final ValuationInputValidator valuationInputValidator;
 
     public CompanyController(
             SecTickerService secTickerService,
-            SecCompanyFactsService secCompanyFactsService) {
+            SecCompanyFactsService secCompanyFactsService,
+            ValuationInputValidator valuationInputValidator) {
 
         this.secTickerService = secTickerService;
         this.secCompanyFactsService = secCompanyFactsService;
+        this.valuationInputValidator = valuationInputValidator;
+    }
+
+    @GetMapping("/api/companies/validate")
+    public ResponseEntity<ValidationResult> validate(
+            @RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Optional<SecTickerService.Company> company =
+                secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        var issuer = company.get();
+        var profile = secCompanyFactsService.getCompanyProfile(issuer.cik());
+        Optional<String> problem = valuationInputValidator.validateCompanyProfile(profile, issuer);
+        if (problem.isPresent()) {
+            return ResponseEntity.ok(ValidationResult.unsupported(problem.get()));
+        }
+
+        var facts = secCompanyFactsService.loadCompanyFacts(issuer.cik());
+        try {
+            var history = secCompanyFactsService.extractAnnualFreeCashFlows(facts);
+            problem = valuationInputValidator.validateCashFlowHistory(history);
+        } catch (SecCompanyFactsService.ConflictingCashFlow conflict) {
+            return ResponseEntity.ok(ValidationResult.unsupported(conflict.getMessage()));
+        }
+        if (problem.isPresent()) {
+            return ResponseEntity.ok(ValidationResult.unsupported(problem.get()));
+        }
+
+        var shares = secCompanyFactsService
+                .getLatestSharesOutstanding(issuer, profile, facts)
+                .orElse(null);
+        return ResponseEntity.ok(valuationInputValidator.assessShares(issuer, facts, shares));
     }
 
     @GetMapping(value = "/api/companies/tickers",
@@ -69,6 +115,12 @@ public class CompanyController {
         );
 
         return ResponseEntity.ok(financials);
+    }
+
+    @ExceptionHandler(SecCompanyFactsService.ConflictingCashFlow.class)
+    public ResponseEntity<ValidationResult> handleCashFlowConflict(
+            SecCompanyFactsService.ConflictingCashFlow conflict) {
+        return ResponseEntity.status(422).body(ValidationResult.unsupported(conflict.getMessage()));
     }
 
     @GetMapping("/api/companies/operating-cash-flow")
@@ -122,8 +174,8 @@ public class CompanyController {
     }
 
     @GetMapping("/api/companies/shares-outstanding")
-    public ResponseEntity<SecCompanyFactsService.SharesOutstanding>
-    getSharesOutstanding(@RequestParam("ticker") String ticker)
+    public ResponseEntity<?> getSharesOutstanding(
+            @RequestParam("ticker") String ticker)
             throws IOException, InterruptedException {
 
         if (ticker.isBlank()) {
@@ -137,10 +189,12 @@ public class CompanyController {
         }
 
         var shares = secCompanyFactsService
-                .getLatestSharesOutstanding(company.get().cik());
+                .getLatestSharesOutstanding(company.get());
 
         if (shares.isEmpty()) {
-            return ResponseEntity.status(422).build();
+            return ResponseEntity.status(422).body(
+                    ValidationResult.unsupported(ValuationInputValidator.MISSING_SHARES)
+            );
         }
 
         return ResponseEntity.ok(shares.get());

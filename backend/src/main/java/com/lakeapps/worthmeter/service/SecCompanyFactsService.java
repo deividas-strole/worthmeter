@@ -14,8 +14,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -69,8 +71,15 @@ public class SecCompanyFactsService {
             BigDecimal shares,
             LocalDate asOf,
             LocalDate filed,
-            String accessionNumber
-    ) {}
+            String accessionNumber,
+            Map<String, BigDecimal> sharesByClass,
+            Boolean preferredDetectedOnCover
+    ) {
+        public SharesOutstanding(BigDecimal shares, LocalDate asOf,
+                                 LocalDate filed, String accessionNumber) {
+            this(shares, asOf, filed, accessionNumber, Map.of(), null);
+        }
+    }
 
     public record BalanceSheetFact(
             BigDecimal amountUsd,
@@ -92,12 +101,28 @@ public class SecCompanyFactsService {
     public String getCompanyFacts(int cik)
             throws IOException, InterruptedException {
 
+        String formattedCik = String.format(Locale.ROOT, "%010d", cik);
+
+        return downloadSecDocument(SEC_URL.formatted(formattedCik));
+    }
+
+    public JsonNode getCompanyProfile(int cik)
+            throws IOException, InterruptedException {
+
+        String formattedCik = String.format(Locale.ROOT, "%010d", cik);
+
+        String url = "https://data.sec.gov/submissions/CIK%s.json"
+                .formatted(formattedCik);
+
+        return jsonMapper.readTree(downloadSecDocument(url));
+    }
+
+    private String downloadSecDocument(String url)
+            throws IOException, InterruptedException {
+
         if (userAgent.isBlank()) {
             throw new IllegalStateException("SEC User-Agent is missing");
         }
-
-        String formattedCik = String.format(Locale.ROOT, "%010d", cik);
-        String url = SEC_URL.formatted(formattedCik);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -116,6 +141,15 @@ public class SecCompanyFactsService {
         return response.body();
     }
 
+    public static final class ConflictingCashFlow extends RuntimeException {
+        private ConflictingCashFlow(String concept, LocalDate end) {
+            super("SEC filings show conflicting figures for "
+                    + (OPERATING_CASH_FLOW.equals(concept) ? "operating cash flow" : "capital spending")
+                    + " for the fiscal year ending " + end
+                    + ". WorthMeter can't verify free cash flow for that year.");
+        }
+    }
+
     private List<AnnualCashFlow> extractAnnualCashFlows(
             JsonNode root, String concept) {
 
@@ -132,6 +166,7 @@ public class SecCompanyFactsService {
 
         Map<LocalDate, AnnualCashFlow> annualCashFlows =
                 new TreeMap<>(Comparator.reverseOrder());
+        var conflicts = new HashSet<LocalDate>();
 
         for (JsonNode fact : observations) {
 
@@ -181,13 +216,29 @@ public class SecCompanyFactsService {
 
             if (existing == null || filed.isAfter(existing.filed())) {
                 annualCashFlows.put(end, cashFlow);
+                conflicts.remove(end);
+            } else if (filed.equals(existing.filed())) {
+                if (!start.equals(existing.start())
+                        || cashFlow.amountUsd().compareTo(existing.amountUsd()) != 0) {
+                    conflicts.add(end);
+                } else if (cashFlow.accessionNumber().compareTo(existing.accessionNumber()) > 0) {
+                    // Keep the source deterministic for identical reports.
+                    annualCashFlows.put(end, cashFlow);
+                }
             }
         }
 
-        return annualCashFlows.values()
+        // A later filing can resolve an earlier conflict. Check only the selected years.
+        var selected = annualCashFlows.values()
                 .stream()
                 .limit(MAX_HISTORY_YEARS)
                 .toList();
+        for (AnnualCashFlow flow : selected) {
+            if (conflicts.contains(flow.end())) {
+                throw new ConflictingCashFlow(concept, flow.end());
+            }
+        }
+        return selected;
     }
 
     public List<AnnualCashFlow> getAnnualOperatingCashFlows(int cik)
@@ -201,8 +252,14 @@ public class SecCompanyFactsService {
     public List<AnnualFreeCashFlow> getAnnualFreeCashFlows(int cik)
             throws IOException, InterruptedException {
 
-        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+        return extractAnnualFreeCashFlows(loadCompanyFacts(cik));
+    }
 
+    public JsonNode loadCompanyFacts(int cik) throws IOException, InterruptedException {
+        return jsonMapper.readTree(getCompanyFacts(cik));
+    }
+
+    public List<AnnualFreeCashFlow> extractAnnualFreeCashFlows(JsonNode root) {
         List<AnnualCashFlow> operatingCashFlows =
                 extractAnnualCashFlows(root, OPERATING_CASH_FLOW);
 
@@ -243,10 +300,77 @@ public class SecCompanyFactsService {
         return List.copyOf(results);
     }
 
-    public Optional<SharesOutstanding> getLatestSharesOutstanding(int cik)
+    public Optional<SharesOutstanding> getLatestSharesOutstanding(
+            SecTickerService.Company company) throws IOException, InterruptedException {
+        int cik = company.cik();
+        if (!SecShareClasses.reviewed(cik)) return getCompanyWideShares(loadCompanyFacts(cik));
+        if (!SecShareClasses.supports(cik, company.ticker())) return Optional.empty();
+        return readClassShares(cik, getCompanyProfile(cik));
+    }
+
+    public Optional<SharesOutstanding> getLatestSharesOutstanding(
+            SecTickerService.Company company, JsonNode profile, JsonNode facts)
             throws IOException, InterruptedException {
 
-        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+        int cik = company.cik();
+        if (SecShareClasses.reviewed(cik)) {
+            if (!SecShareClasses.supports(cik, company.ticker())) return Optional.empty();
+            return readClassShares(cik, profile);
+        }
+        return getCompanyWideShares(facts);
+    }
+
+    private record Report(String accession, String document,
+                          LocalDate periodEnd, LocalDate filed) {}
+
+    private Optional<Report> latestReport(JsonNode profile) {
+        JsonNode recent = profile.path("filings").path("recent");
+        JsonNode forms = recent.path("form");
+        if (!forms.isArray()) return Optional.empty();
+
+        Report latest = null;
+        for (int i = 0; i < forms.size(); i++) {
+            String form = forms.path(i).asString("");
+            if (!List.of("10-K", "10-K/A", "10-Q", "10-Q/A").contains(form)) continue;
+            try {
+                Report report = new Report(
+                        recent.path("accessionNumber").path(i).asString(""),
+                        recent.path("primaryDocument").path(i).asString(""),
+                        LocalDate.parse(recent.path("reportDate").path(i).asString("")),
+                        LocalDate.parse(recent.path("filingDate").path(i).asString("")));
+                if (latest == null || report.periodEnd().isAfter(latest.periodEnd())
+                        || (report.periodEnd().equals(latest.periodEnd())
+                            && report.filed().isAfter(latest.filed()))) {
+                    latest = report;
+                }
+            } catch (DateTimeParseException e) {
+                return Optional.empty();
+            }
+        }
+        return Optional.ofNullable(latest);
+    }
+
+    private Optional<SharesOutstanding> readClassShares(int cik, JsonNode profile)
+            throws IOException, InterruptedException {
+        Optional<Report> latest = latestReport(profile);
+        if (latest.isEmpty()) return Optional.empty();
+        Report report = latest.get();
+        if (!report.accession().matches("[0-9]{10}-[0-9]{2}-[0-9]{6}")
+                || !report.document().matches("[A-Za-z0-9_-]+[.]htm")
+                || report.periodEnd().isAfter(report.filed())
+                || report.filed().isAfter(LocalDate.now())) return Optional.empty();
+
+        String url = "https://www.sec.gov/Archives/edgar/data/"
+                + cik + "/" + report.accession().replace("-", "") + "/"
+                + report.document().replace(".htm", "_htm.xml");
+        String xml = downloadSecDocument(url);
+        return SecShareClasses.read(xml, cik, report.periodEnd(), report.filed())
+                .map(counts -> new SharesOutstanding(counts.total(), counts.date(),
+                        report.filed(), report.accession(), counts.byClass(),
+                        counts.preferredDetected()));
+    }
+
+    private Optional<SharesOutstanding> getCompanyWideShares(JsonNode root) {
 
         JsonNode observations = root
                 .path("facts")
@@ -260,6 +384,7 @@ public class SecCompanyFactsService {
         }
 
         SharesOutstanding latest = null;
+        boolean conflictingLatest = false;
 
         for (JsonNode fact : observations) {
 
@@ -308,7 +433,19 @@ public class SecCompanyFactsService {
                         filed,
                         fact.get("accn").asString()
                 );
+
+                conflictingLatest = false;
+
+            } else if (asOf.equals(latest.asOf()) &&
+                    filed.equals(latest.filed()) &&
+                    shares.compareTo(latest.shares()) != 0) {
+
+                conflictingLatest = true;
             }
+        }
+
+        if (conflictingLatest) {
+            return Optional.empty();
         }
 
         return Optional.ofNullable(latest);

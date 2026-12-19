@@ -90,6 +90,25 @@ Shares outstanding must be greater than zero.
 Never replace missing reported financial data with
 fictional values.
 
+### How the meter explains a result
+
+The validation API returns a status, a compatibility flag named `valid`,
+and a user-facing `reason`. Use the status to render the meter.
+
+- `VALID` (`valid: true`): the inputs passed the checks. Show the estimate
+  when calculated. The reason is null.
+- `WARNING` (`valid: true`): show the estimate with its reason visible
+  directly below it. For GOOG and GOOGL, if preferred stock is detected
+  on the filing cover, the simplified estimate excludes preferred dividends
+  and possible dilution at conversion. This can overstate common share value.
+  All other checks must pass. No other issuer receives this exception.
+- `UNSUPPORTED` (`valid: false`): clear any prior estimate, hide the needle
+  and show “Valuation unavailable” with the reason. Never display $0 as
+  a substitute. A failed check takes priority over any warning.
+
+The preferred-stock check currently covers only the reviewed filing paths.
+A missing flag does not prove there are no other claims on equity.
+
 ## 11. Default Assumptions
 
 - Historical period: Up to 10 years
