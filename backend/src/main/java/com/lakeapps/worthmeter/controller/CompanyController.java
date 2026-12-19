@@ -4,6 +4,7 @@ import com.lakeapps.worthmeter.service.SecTickerService;
 import com.lakeapps.worthmeter.service.SecCompanyFactsService;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -55,8 +56,12 @@ public class CompanyController {
         }
 
         var facts = secCompanyFactsService.loadCompanyFacts(issuer.cik());
-        var history = secCompanyFactsService.extractAnnualFreeCashFlows(facts);
-        problem = valuationInputValidator.validateCashFlowHistory(history);
+        try {
+            var history = secCompanyFactsService.extractAnnualFreeCashFlows(facts);
+            problem = valuationInputValidator.validateCashFlowHistory(history);
+        } catch (SecCompanyFactsService.ConflictingCashFlow conflict) {
+            return ResponseEntity.ok(ValidationResult.unsupported(conflict.getMessage()));
+        }
         if (problem.isPresent()) {
             return ResponseEntity.ok(ValidationResult.unsupported(problem.get()));
         }
@@ -110,6 +115,12 @@ public class CompanyController {
         );
 
         return ResponseEntity.ok(financials);
+    }
+
+    @ExceptionHandler(SecCompanyFactsService.ConflictingCashFlow.class)
+    public ResponseEntity<ValidationResult> handleCashFlowConflict(
+            SecCompanyFactsService.ConflictingCashFlow conflict) {
+        return ResponseEntity.status(422).body(ValidationResult.unsupported(conflict.getMessage()));
     }
 
     @GetMapping("/api/companies/operating-cash-flow")

@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -140,6 +141,15 @@ public class SecCompanyFactsService {
         return response.body();
     }
 
+    public static final class ConflictingCashFlow extends RuntimeException {
+        private ConflictingCashFlow(String concept, LocalDate end) {
+            super("SEC filings show conflicting figures for "
+                    + (OPERATING_CASH_FLOW.equals(concept) ? "operating cash flow" : "capital spending")
+                    + " for the fiscal year ending " + end
+                    + ". WorthMeter can't verify free cash flow for that year.");
+        }
+    }
+
     private List<AnnualCashFlow> extractAnnualCashFlows(
             JsonNode root, String concept) {
 
@@ -156,6 +166,7 @@ public class SecCompanyFactsService {
 
         Map<LocalDate, AnnualCashFlow> annualCashFlows =
                 new TreeMap<>(Comparator.reverseOrder());
+        var conflicts = new HashSet<LocalDate>();
 
         for (JsonNode fact : observations) {
 
@@ -205,13 +216,29 @@ public class SecCompanyFactsService {
 
             if (existing == null || filed.isAfter(existing.filed())) {
                 annualCashFlows.put(end, cashFlow);
+                conflicts.remove(end);
+            } else if (filed.equals(existing.filed())) {
+                if (!start.equals(existing.start())
+                        || cashFlow.amountUsd().compareTo(existing.amountUsd()) != 0) {
+                    conflicts.add(end);
+                } else if (cashFlow.accessionNumber().compareTo(existing.accessionNumber()) > 0) {
+                    // Keep the source deterministic for identical reports.
+                    annualCashFlows.put(end, cashFlow);
+                }
             }
         }
 
-        return annualCashFlows.values()
+        // A later filing can resolve an earlier conflict. Check only the selected years.
+        var selected = annualCashFlows.values()
                 .stream()
                 .limit(MAX_HISTORY_YEARS)
                 .toList();
+        for (AnnualCashFlow flow : selected) {
+            if (conflicts.contains(flow.end())) {
+                throw new ConflictingCashFlow(concept, flow.end());
+            }
+        }
+        return selected;
     }
 
     public List<AnnualCashFlow> getAnnualOperatingCashFlows(int cik)
