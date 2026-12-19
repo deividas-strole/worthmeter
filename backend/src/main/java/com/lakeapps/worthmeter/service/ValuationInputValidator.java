@@ -18,12 +18,42 @@ import java.math.BigDecimal;
 @Component
 public class ValuationInputValidator {
 
+    public static final String MISSING_SHARES =
+            "WorthMeter couldn't verify the total number of shares needed to calculate a value per share.";
+
+    // Check every blocking condition before returning a warning.
+    public ValidationResult assessShares(SecTickerService.Company company,
+                                         JsonNode facts, SharesOutstanding shares) {
+        Optional<String> problem = validateSharesOutstanding(shares);
+        if (problem.isPresent()) return ValidationResult.unsupported(problem.get());
+
+        if (validateStockSplits(facts, shares).isPresent()) {
+            return ValidationResult.unsupported(
+                    "WorthMeter couldn't verify whether the share count reflects a stock split. "
+                            + "Using the wrong count could distort the value per share.");
+        }
+
+        if (Boolean.TRUE.equals(shares.preferredDetectedOnCover())) {
+            if (company.cik() == SecShareClasses.ALPHABET
+                    && SecShareClasses.supports(company.cik(), company.ticker())) {
+                return ValidationResult.warning(
+                        "This estimate may be too high. It leaves out preferred dividends "
+                                + "and any extra common shares issued if preferred shares are converted.");
+            }
+            return ValidationResult.unsupported(
+                    "This company has preferred shares. WorthMeter can't yet determine "
+                            + "how much of the company's value belongs to common shareholders.");
+        }
+        return ValidationResult.passed();
+    }
+
     public Optional<String> validateCashFlowHistory(
             List<AnnualFreeCashFlow> history) {
 
         if (history == null || history.size() < 3) {
             return Optional.of(
-                    "At least three annual cash flows are required"
+                    "WorthMeter needs three consecutive years of free cash flow. "
+                            + "Fewer than three years are available."
             );
         }
 
@@ -39,7 +69,7 @@ public class ValuationInputValidator {
                     cashFlow.accessionNumber().isBlank()) {
 
                 return Optional.of(
-                        "Missing financial reporting information"
+                        "WorthMeter couldn't verify the dates or source of an annual report."
                 );
             }
 
@@ -47,36 +77,38 @@ public class ValuationInputValidator {
                     cashFlow.start(), cashFlow.end()
             ) + 1;
 
-            if (days < 350 || days > 380 ||
-                    cashFlow.filed().isBefore(cashFlow.end())) {
-
-                return Optional.of("Invalid reporting period");
+            if (days < 350 || days > 380) {
+                return Optional.of("WorthMeter needs comparable full fiscal years. "
+                        + "One reporting period is too short or too long.");
+            }
+            if (cashFlow.filed().isBefore(cashFlow.end())) {
+                return Optional.of("WorthMeter couldn't verify the filing date for an annual report.");
             }
 
             if (cashFlow.operatingCashFlowUsd() == null ||
                     cashFlow.capitalExpendituresUsd() == null ||
                     cashFlow.freeCashFlowUsd() == null) {
 
-                return Optional.of("Missing cash flow data");
+                return Optional.of("An annual report is missing figures needed to calculate free cash flow.");
             }
 
             if (cashFlow.capitalExpendituresUsd().signum() < 0) {
-                return Optional.of("Invalid capital expenditures");
+                return Optional.of("WorthMeter couldn't verify how much the company spent on property and equipment.");
             }
 
             if (cashFlow.operatingCashFlowUsd()
                     .subtract(cashFlow.capitalExpendituresUsd())
                     .compareTo(cashFlow.freeCashFlowUsd()) != 0) {
 
-                return Optional.of("Inconsistent free cash flow");
+                return Optional.of("The cash flow figures don't add up, so WorthMeter can't verify the estimate.");
             }
 
             if (cashFlow.freeCashFlowUsd().signum() <= 0) {
 
-                return Optional.of(
-                        "Non-positive free cash flow for fiscal year ending "
-                                + cashFlow.end()
-                );
+                String sign = cashFlow.freeCashFlowUsd().signum() < 0 ? "negative" : "zero";
+                return Optional.of("Free cash flow was " + sign + " in the fiscal year ending "
+                        + cashFlow.end() + ". This model needs positive free cash flow "
+                        + "in every year it uses.");
             }
 
             if (i > 0) {
@@ -87,7 +119,7 @@ public class ValuationInputValidator {
                         cashFlow.end().plusDays(1))) {
 
                     return Optional.of(
-                            "Cash flow history is not consecutive"
+                            "The reporting periods have a gap or overlap. WorthMeter needs consecutive fiscal years."
                     );
                 }
             }
@@ -97,7 +129,7 @@ public class ValuationInputValidator {
                 LocalDate.now().minusMonths(15))) {
 
             return Optional.of(
-                    "Annual cash flow information is outdated"
+                    "The latest fiscal year available ended more than 15 months ago. A newer annual report is needed."
             );
         }
 
@@ -114,28 +146,21 @@ public class ValuationInputValidator {
                 shareCount.accessionNumber() == null ||
                 shareCount.accessionNumber().isBlank()) {
 
-            return Optional.of(
-                    "Missing shares outstanding information"
-            );
+            return Optional.of(MISSING_SHARES);
         }
 
         if (shareCount.shares().signum() <= 0) {
 
             return Optional.of(
-                    "Shares outstanding must be greater than zero"
+                    "The reported share count is zero or negative, so WorthMeter can't calculate a value per share."
             );
         }
 
         if (shareCount.shares().stripTrailingZeros().scale() > 0) {
 
             return Optional.of(
-                    "Shares outstanding must be a whole number"
+                    "The reported share count contains a fraction. WorthMeter needs a verified whole-share count."
             );
-        }
-
-        if (Boolean.TRUE.equals(shareCount.preferredDetectedOnCover())) {
-            return Optional.of("The filing lists preferred stock. Its effect on "
-                    + "common shareholders is not yet included in this model");
         }
 
         LocalDate today = LocalDate.now();
@@ -144,14 +169,14 @@ public class ValuationInputValidator {
                 shareCount.filed().isAfter(today)) {
 
             return Optional.of(
-                    "Invalid shares outstanding reporting dates"
+                    "WorthMeter couldn't verify the reporting dates for the share count."
             );
         }
 
         if (shareCount.asOf().isBefore(today.minusMonths(6))) {
 
             return Optional.of(
-                    "Shares outstanding information is outdated"
+                    "The latest share count is more than six months old. WorthMeter needs a newer count."
             );
         }
 
@@ -221,42 +246,47 @@ public class ValuationInputValidator {
                 !profile.isObject() ||
                 !profile.hasNonNull("sic")) {
 
-            return Optional.of("Missing company industry information");
+            return Optional.of("WorthMeter couldn't identify the company's industry to check whether this model fits.");
         }
 
         String sic = profile.get("sic").asString();
 
         if (!sic.matches("[0-9]{4}") || sic.equals("0000")) {
-            return Optional.of("Invalid industry classification");
+            return Optional.of("WorthMeter couldn't verify the company's industry to check whether this model fits.");
         }
 
         int sicCode = Integer.parseInt(sic);
 
+        if (sicCode >= 6021 && sicCode <= 6099) {
+            return Optional.of("Banks use deposits to fund loans. WorthMeter's cash flow model "
+                    + "can't reliably estimate how much a bank can pay shareholders.");
+        }
+
         if (sicCode >= 6000 && sicCode <= 6999) {
 
             return Optional.of(
-                    "Financial and real estate companies are not supported"
+                    "This company is in finance, insurance or real estate. WorthMeter doesn't yet cover its industry."
             );
         }
 
         JsonNode tickers = profile.path("tickers");
 
         if (!tickers.isArray() || tickers.size() == 0) {
-            return Optional.of("Missing SEC ticker information");
+            return Optional.of("WorthMeter couldn't find a listed ticker in the company's SEC profile.");
         }
 
         boolean listed = false;
         for (JsonNode ticker : tickers) {
             if (company.ticker().equalsIgnoreCase(ticker.asString(""))) listed = true;
         }
-        if (!listed) return Optional.of("Ticker does not match SEC profile");
+        if (!listed) return Optional.of("The ticker doesn't match the company's SEC profile. Check the symbol and try again.");
 
         if (SecShareClasses.reviewed(company.cik())) {
             if (!SecShareClasses.supports(company.cik(), company.ticker())) {
-                return Optional.of("Only supported common shares can be valued");
+                return Optional.of("This symbol isn't a supported common share. Try the company's common stock ticker.");
             }
         } else if (tickers.size() != 1) {
-            return Optional.of("Company ticker structure is not supported");
+            return Optional.of("This company lists several securities. WorthMeter can't yet verify which shares to include.");
         }
 
         return Optional.empty();

@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import com.lakeapps.worthmeter.service.ValuationInputValidator;
+import com.lakeapps.worthmeter.service.ValidationResult;
 
 @RestController
 public class CompanyController {
@@ -30,11 +31,6 @@ public class CompanyController {
         this.valuationInputValidator = valuationInputValidator;
     }
 
-    public record ValidationResult(
-            boolean valid,
-            String reason
-    ) {}
-
     @GetMapping("/api/companies/validate")
     public ResponseEntity<ValidationResult> validate(
             @RequestParam("ticker") String ticker)
@@ -51,34 +47,24 @@ public class CompanyController {
             return ResponseEntity.notFound().build();
         }
 
-        int cik = company.get().cik();
-
-        var profile = secCompanyFactsService.getCompanyProfile(cik);
-        Optional<String> problem =
-                valuationInputValidator.validateCompanyProfile(profile, company.get());
-
-        if (problem.isEmpty()) {
-            // Use one SEC response for cash flows, company-wide shares and split facts.
-            var facts = secCompanyFactsService.loadCompanyFacts(cik);
-            problem = valuationInputValidator.validateCashFlowHistory(
-                    secCompanyFactsService.extractAnnualFreeCashFlows(facts)
-            );
-
-            if (problem.isEmpty()) {
-                var shares = secCompanyFactsService
-                        .getLatestSharesOutstanding(company.get(), profile, facts)
-                        .orElse(null);
-                problem = valuationInputValidator.validateSharesOutstanding(shares);
-                if (problem.isEmpty()) {
-                    problem = valuationInputValidator.validateStockSplits(facts, shares);
-                }
-            }
+        var issuer = company.get();
+        var profile = secCompanyFactsService.getCompanyProfile(issuer.cik());
+        Optional<String> problem = valuationInputValidator.validateCompanyProfile(profile, issuer);
+        if (problem.isPresent()) {
+            return ResponseEntity.ok(ValidationResult.unsupported(problem.get()));
         }
 
-        return ResponseEntity.ok(new ValidationResult(
-                problem.isEmpty(),
-                problem.orElse(null)
-        ));
+        var facts = secCompanyFactsService.loadCompanyFacts(issuer.cik());
+        var history = secCompanyFactsService.extractAnnualFreeCashFlows(facts);
+        problem = valuationInputValidator.validateCashFlowHistory(history);
+        if (problem.isPresent()) {
+            return ResponseEntity.ok(ValidationResult.unsupported(problem.get()));
+        }
+
+        var shares = secCompanyFactsService
+                .getLatestSharesOutstanding(issuer, profile, facts)
+                .orElse(null);
+        return ResponseEntity.ok(valuationInputValidator.assessShares(issuer, facts, shares));
     }
 
     @GetMapping(value = "/api/companies/tickers",
@@ -196,10 +182,7 @@ public class CompanyController {
 
         if (shares.isEmpty()) {
             return ResponseEntity.status(422).body(
-                    new ValidationResult(
-                            false,
-                            "Shares outstanding are unavailable or conflicting"
-                    )
+                    ValidationResult.unsupported(ValuationInputValidator.MISSING_SHARES)
             );
         }
 
