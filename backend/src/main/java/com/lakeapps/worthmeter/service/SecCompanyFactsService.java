@@ -79,6 +79,16 @@ public class SecCompanyFactsService {
             String accessionNumber
     ) {}
 
+    public record DebtBalances(
+            LocalDate asOf,
+            LocalDate filed,
+            String accessionNumber,
+            BigDecimal commercialPaperUsd,
+            BigDecimal shortTermBorrowingsUsd,
+            BigDecimal currentLongTermDebtUsd,
+            BigDecimal noncurrentLongTermDebtUsd
+    ) {}
+
     public String getCompanyFacts(int cik)
             throws IOException, InterruptedException {
 
@@ -305,7 +315,9 @@ public class SecCompanyFactsService {
     }
 
     private Optional<BalanceSheetFact> extractLatestBalanceSheetFact(
-            JsonNode root, String concept) {
+            JsonNode root,
+            String concept,
+            BalanceSheetFact reference) {
 
         JsonNode observations = root
                 .path("facts")
@@ -349,6 +361,14 @@ public class SecCompanyFactsService {
                     fact.get("filed").asString()
             );
 
+            if (reference != null &&
+                    (!asOf.equals(reference.asOf()) ||
+                            !filed.equals(reference.filed()) ||
+                            !fact.get("accn").asString()
+                                    .equals(reference.accessionNumber()))) {
+                continue;
+            }
+
             BigDecimal amount = fact.get("val").decimalValue();
 
             if (amount.signum() < 0 || asOf.isAfter(filed)) {
@@ -372,6 +392,12 @@ public class SecCompanyFactsService {
         return Optional.ofNullable(latest);
     }
 
+    private Optional<BalanceSheetFact> extractLatestBalanceSheetFact(
+            JsonNode root, String concept) {
+
+        return extractLatestBalanceSheetFact(root, concept, null);
+    }
+
     public Optional<BalanceSheetFact> getLatestCashAndCashEquivalents(int cik)
             throws IOException, InterruptedException {
 
@@ -381,5 +407,65 @@ public class SecCompanyFactsService {
                 root,
                 "CashAndCashEquivalentsAtCarryingValue"
         );
+    }
+
+    public Optional<DebtBalances> getDebtBalances(int cik)
+            throws IOException, InterruptedException {
+
+        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+
+        Optional<BalanceSheetFact> cash =
+                extractLatestBalanceSheetFact(
+                        root,
+                        "CashAndCashEquivalentsAtCarryingValue"
+                );
+
+        if (cash.isEmpty()) {
+            return Optional.empty();
+        }
+
+        BalanceSheetFact reference = cash.get();
+
+        BigDecimal commercialPaper =
+                extractLatestBalanceSheetFact(
+                        root, "CommercialPaper", reference)
+                        .map(BalanceSheetFact::amountUsd)
+                        .orElse(null);
+
+        BigDecimal shortTermBorrowings =
+                extractLatestBalanceSheetFact(
+                        root, "ShortTermBorrowings", reference)
+                        .map(BalanceSheetFact::amountUsd)
+                        .orElse(null);
+
+        BigDecimal currentLongTermDebt =
+                extractLatestBalanceSheetFact(
+                        root, "LongTermDebtCurrent", reference)
+                        .map(BalanceSheetFact::amountUsd)
+                        .orElse(null);
+
+        BigDecimal noncurrentLongTermDebt =
+                extractLatestBalanceSheetFact(
+                        root, "LongTermDebtNoncurrent", reference)
+                        .map(BalanceSheetFact::amountUsd)
+                        .orElse(null);
+
+        if (commercialPaper == null &&
+                shortTermBorrowings == null &&
+                currentLongTermDebt == null &&
+                noncurrentLongTermDebt == null) {
+
+            return Optional.empty();
+        }
+
+        return Optional.of(new DebtBalances(
+                reference.asOf(),
+                reference.filed(),
+                reference.accessionNumber(),
+                commercialPaper,
+                shortTermBorrowings,
+                currentLongTermDebt,
+                noncurrentLongTermDebt
+        ));
     }
 }
