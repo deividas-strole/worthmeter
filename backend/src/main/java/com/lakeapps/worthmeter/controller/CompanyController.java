@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 
 @RestController
 public class CompanyController {
@@ -143,5 +144,33 @@ public class CompanyController {
         }
 
         return ResponseEntity.ok(shares.get());
+    }
+
+    @GetMapping("/api/companies/cash")
+    public ResponseEntity<SecCompanyFactsService.BalanceSheetFact>
+    getCash(@RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Optional<SecTickerService.Company> company =
+                secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        Optional<SecCompanyFactsService.BalanceSheetFact> cash =
+                secCompanyFactsService.getLatestCashAndCashEquivalents(
+                        company.get().cik()
+                );
+
+        if (cash.isEmpty()) {
+            return ResponseEntity.status(422).build();
+        }
+
+        return ResponseEntity.ok(cash.get());
     }
 }

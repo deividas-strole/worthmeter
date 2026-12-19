@@ -72,6 +72,13 @@ public class SecCompanyFactsService {
             String accessionNumber
     ) {}
 
+    public record BalanceSheetFact(
+            BigDecimal amountUsd,
+            LocalDate asOf,
+            LocalDate filed,
+            String accessionNumber
+    ) {}
+
     public String getCompanyFacts(int cik)
             throws IOException, InterruptedException {
 
@@ -295,5 +302,84 @@ public class SecCompanyFactsService {
         }
 
         return Optional.ofNullable(latest);
+    }
+
+    private Optional<BalanceSheetFact> extractLatestBalanceSheetFact(
+            JsonNode root, String concept) {
+
+        JsonNode observations = root
+                .path("facts")
+                .path("us-gaap")
+                .path(concept)
+                .path("units")
+                .path("USD");
+
+        if (!observations.isArray()) {
+            return Optional.empty();
+        }
+
+        BalanceSheetFact latest = null;
+
+        for (JsonNode fact : observations) {
+
+            if (!fact.hasNonNull("end") ||
+                    !fact.hasNonNull("filed") ||
+                    !fact.hasNonNull("accn") ||
+                    !fact.hasNonNull("form") ||
+                    !fact.hasNonNull("val") ||
+                    !fact.get("val").isNumber() ||
+                    fact.hasNonNull("start")) {
+                continue;
+            }
+
+            String form = fact.get("form").asString();
+
+            if (!form.equals("10-K") &&
+                    !form.equals("10-K/A") &&
+                    !form.equals("10-Q") &&
+                    !form.equals("10-Q/A")) {
+                continue;
+            }
+
+            LocalDate asOf = LocalDate.parse(
+                    fact.get("end").asString()
+            );
+
+            LocalDate filed = LocalDate.parse(
+                    fact.get("filed").asString()
+            );
+
+            BigDecimal amount = fact.get("val").decimalValue();
+
+            if (amount.signum() < 0 || asOf.isAfter(filed)) {
+                continue;
+            }
+
+            if (latest == null ||
+                    asOf.isAfter(latest.asOf()) ||
+                    (asOf.equals(latest.asOf()) &&
+                            filed.isAfter(latest.filed()))) {
+
+                latest = new BalanceSheetFact(
+                        amount,
+                        asOf,
+                        filed,
+                        fact.get("accn").asString()
+                );
+            }
+        }
+
+        return Optional.ofNullable(latest);
+    }
+
+    public Optional<BalanceSheetFact> getLatestCashAndCashEquivalents(int cik)
+            throws IOException, InterruptedException {
+
+        JsonNode root = jsonMapper.readTree(getCompanyFacts(cik));
+
+        return extractLatestBalanceSheetFact(
+                root,
+                "CashAndCashEquivalentsAtCarryingValue"
+        );
     }
 }
