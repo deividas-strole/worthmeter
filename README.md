@@ -4,7 +4,7 @@
 
 WorthMeter is an educational mobile application designed to help investors estimate the intrinsic value of a stock using discounted cash flow (DCF) analysis and publicly available financial data from the U.S. Securities and Exchange Commission (SEC).
 
-The goal is to make fundamental stock valuation simple, transparent, and accessible through a clean, mobile-first interface.
+**What could one share be worth?** [See how WorthMeter turns SEC filings into an estimate](HOW_IT_WORKS.md), which assumptions matter and why some companies have no estimate.
 
 [![Status](https://img.shields.io/badge/status-in%20development-blue)](https://github.com/deividas-strole/worthmeter)
 ![Java](https://img.shields.io/badge/Java-21-orange)
