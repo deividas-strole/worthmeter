@@ -173,4 +173,32 @@ public class CompanyController {
 
         return ResponseEntity.ok(cash.get());
     }
+
+    @GetMapping("/api/companies/debt")
+    public ResponseEntity<SecCompanyFactsService.DebtBalances>
+    getDebt(@RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Optional<SecTickerService.Company> company =
+                secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        Optional<SecCompanyFactsService.DebtBalances> debt =
+                secCompanyFactsService.getDebtBalances(
+                        company.get().cik()
+                );
+
+        if (debt.isEmpty()) {
+            return ResponseEntity.status(422).build();
+        }
+
+        return ResponseEntity.ok(debt.get());
+    }
 }
