@@ -92,12 +92,28 @@ public class SecCompanyFactsService {
     public String getCompanyFacts(int cik)
             throws IOException, InterruptedException {
 
+        String formattedCik = String.format(Locale.ROOT, "%010d", cik);
+
+        return downloadSecJson(SEC_URL.formatted(formattedCik));
+    }
+
+    public JsonNode getCompanyProfile(int cik)
+            throws IOException, InterruptedException {
+
+        String formattedCik = String.format(Locale.ROOT, "%010d", cik);
+
+        String url = "https://data.sec.gov/submissions/CIK%s.json"
+                .formatted(formattedCik);
+
+        return jsonMapper.readTree(downloadSecJson(url));
+    }
+
+    private String downloadSecJson(String url)
+            throws IOException, InterruptedException {
+
         if (userAgent.isBlank()) {
             throw new IllegalStateException("SEC User-Agent is missing");
         }
-
-        String formattedCik = String.format(Locale.ROOT, "%010d", cik);
-        String url = SEC_URL.formatted(formattedCik);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -260,6 +276,7 @@ public class SecCompanyFactsService {
         }
 
         SharesOutstanding latest = null;
+        boolean conflictingLatest = false;
 
         for (JsonNode fact : observations) {
 
@@ -308,7 +325,19 @@ public class SecCompanyFactsService {
                         filed,
                         fact.get("accn").asString()
                 );
+
+                conflictingLatest = false;
+
+            } else if (asOf.equals(latest.asOf()) &&
+                    filed.equals(latest.filed()) &&
+                    shares.compareTo(latest.shares()) != 0) {
+
+                conflictingLatest = true;
             }
+        }
+
+        if (conflictingLatest) {
+            return Optional.empty();
         }
 
         return Optional.ofNullable(latest);

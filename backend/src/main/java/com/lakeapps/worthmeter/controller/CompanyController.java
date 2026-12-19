@@ -11,19 +11,71 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import com.lakeapps.worthmeter.service.ValuationInputValidator;
 
 @RestController
 public class CompanyController {
 
     private final SecTickerService secTickerService;
     private final SecCompanyFactsService secCompanyFactsService;
+    private final ValuationInputValidator valuationInputValidator;
 
     public CompanyController(
             SecTickerService secTickerService,
-            SecCompanyFactsService secCompanyFactsService) {
+            SecCompanyFactsService secCompanyFactsService,
+            ValuationInputValidator valuationInputValidator) {
 
         this.secTickerService = secTickerService;
         this.secCompanyFactsService = secCompanyFactsService;
+        this.valuationInputValidator = valuationInputValidator;
+    }
+
+    public record ValidationResult(
+            boolean valid,
+            String reason
+    ) {}
+
+    @GetMapping("/api/companies/validate")
+    public ResponseEntity<ValidationResult> validate(
+            @RequestParam("ticker") String ticker)
+            throws IOException, InterruptedException {
+
+        if (ticker.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Optional<SecTickerService.Company> company =
+                secTickerService.findByTicker(ticker);
+
+        if (company.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        int cik = company.get().cik();
+
+        Optional<String> problem =
+                valuationInputValidator.validateCompanyProfile(
+                        secCompanyFactsService.getCompanyProfile(cik)
+                );
+
+        if (problem.isEmpty()) {
+            problem = valuationInputValidator.validateCashFlowHistory(
+                    secCompanyFactsService.getAnnualFreeCashFlows(cik)
+            );
+        }
+
+        if (problem.isEmpty()) {
+            problem = valuationInputValidator.validateSharesOutstanding(
+                    secCompanyFactsService
+                            .getLatestSharesOutstanding(cik)
+                            .orElse(null)
+            );
+        }
+
+        return ResponseEntity.ok(new ValidationResult(
+                problem.isEmpty(),
+                problem.orElse(null)
+        ));
     }
 
     @GetMapping(value = "/api/companies/tickers",
