@@ -81,7 +81,8 @@ public class ValuationInputValidator {
                 return Optional.of("WorthMeter needs comparable full fiscal years. "
                         + "One reporting period is too short or too long.");
             }
-            if (cashFlow.filed().isBefore(cashFlow.end())) {
+            if (cashFlow.filed().isBefore(cashFlow.end()) ||
+                    cashFlow.filed().isAfter(LocalDate.now())) {
                 return Optional.of("WorthMeter couldn't verify the filing date for an annual report.");
             }
 
