@@ -1,4 +1,4 @@
-package com.lakeapps.worthmeter.service;
+package com.lakeapps.worthmeter.validation;
 
 // "valid" keeps the existing API flag. The meter uses status to decide what to show.
 public record ValidationResult(Status status, boolean valid, String reason) {
