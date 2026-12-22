@@ -1,4 +1,4 @@
-package com.lakeapps.worthmeter.service;
+package com.lakeapps.worthmeter.valuation;
 
 import java.math.BigDecimal;
 import java.math.MathContext;

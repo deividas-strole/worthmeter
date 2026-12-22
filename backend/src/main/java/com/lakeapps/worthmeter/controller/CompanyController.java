@@ -13,7 +13,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import com.lakeapps.worthmeter.service.ValuationInputValidator;
-import com.lakeapps.worthmeter.service.ValidationResult;
+import com.lakeapps.worthmeter.validation.ValidationResult;
 import com.lakeapps.worthmeter.service.ValuationService;
 import tools.jackson.core.JacksonException;
 import java.time.format.DateTimeParseException;

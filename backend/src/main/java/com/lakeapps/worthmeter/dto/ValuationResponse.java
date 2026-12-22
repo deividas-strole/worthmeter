@@ -1,4 +1,6 @@
-package com.lakeapps.worthmeter.service;
+package com.lakeapps.worthmeter.dto;
+
+import com.lakeapps.worthmeter.validation.ValidationResult;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

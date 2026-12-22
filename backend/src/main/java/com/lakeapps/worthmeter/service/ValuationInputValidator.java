@@ -1,5 +1,6 @@
 package com.lakeapps.worthmeter.service;
 
+import com.lakeapps.worthmeter.validation.ValidationResult;
 import org.springframework.stereotype.Component;
 
 import com.lakeapps.worthmeter.service

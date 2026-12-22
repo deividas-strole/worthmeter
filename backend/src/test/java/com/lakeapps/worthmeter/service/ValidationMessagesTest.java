@@ -3,6 +3,7 @@ package com.lakeapps.worthmeter.service;
 import com.lakeapps.worthmeter.service.SecCompanyFactsService.AnnualFreeCashFlow;
 import com.lakeapps.worthmeter.service.SecCompanyFactsService.SharesOutstanding;
 import com.lakeapps.worthmeter.service.SecTickerService.Company;
+import com.lakeapps.worthmeter.validation.ValidationResult;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -12,7 +13,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
-import static com.lakeapps.worthmeter.service.ValidationResult.Status.*;
+import static com.lakeapps.worthmeter.validation.ValidationResult.Status.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ValidationMessagesTest {

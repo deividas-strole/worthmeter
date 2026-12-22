@@ -1,8 +1,11 @@
 package com.lakeapps.worthmeter.service;
 
+import com.lakeapps.worthmeter.dto.ValuationResponse;
 import com.lakeapps.worthmeter.service.SecCompanyFactsService.AnnualFreeCashFlow;
 import com.lakeapps.worthmeter.service.SecCompanyFactsService.SharesOutstanding;
 import com.lakeapps.worthmeter.service.SecTickerService.Company;
+import com.lakeapps.worthmeter.validation.ValidationResult;
+import com.lakeapps.worthmeter.valuation.DcfCalculator;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
