@@ -2,7 +2,7 @@
 
 **Which calculation am I seeing?** The current backend uses [discounted cash flow](#how-the-current-backend-works). The plan for the first release uses the earnings-based calculation below. The examples on this page illustrate the planned meter.
 
-## How to read the planned meter
+## How to read the planned meter?
 
 > **WorthMeter Value** estimates what one share could be worth based on the company’s earnings over the last 12 months and how quickly earnings per share have grown. We limit the growth rate to 7.5% because past growth may slow.
 
